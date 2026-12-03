@@ -31,7 +31,7 @@ fun LogScreen() {
                 headlineContent = { Text("${fmt(r.trip.distanceKm, 1)} كم · ${fmt(r.egp, 0)} ج") },
                 supportingContent = { Text("${formatDate(r.trip.startMs)} · ${fmt(r.liters, 1)} لتر") },
                 trailingContent = {
-                    IconButton(onClick = { confirm = "تمسح المشوار ده؟" to { Graph.repo.deleteTrip(r.trip.id) } }) {
+                    IconButton(onClick = { confirm = Pair("تمسح المشوار ده؟", suspend { Graph.repo.deleteTrip(r.trip.id) }) }) {
                         Icon(Icons.Filled.Delete, contentDescription = "امسح")
                     }
                 },
@@ -45,7 +45,7 @@ fun LogScreen() {
                 headlineContent = { Text("${fmt(f.liters, 1)} لتر · ${fmt(f.egp, 0)} ج" + if (f.full) " · على الآخر" else "") },
                 supportingContent = { Text("${formatDate(f.timeMs)} · ${gradeLabel(f.grade)}") },
                 trailingContent = {
-                    IconButton(onClick = { confirm = "تمسح التفويلة دي؟" to { Graph.repo.deleteRefuel(f.id) } }) {
+                    IconButton(onClick = { confirm = Pair("تمسح التفويلة دي؟", suspend { Graph.repo.deleteRefuel(f.id) }) }) {
                         Icon(Icons.Filled.Delete, contentDescription = "امسح")
                     }
                 },
