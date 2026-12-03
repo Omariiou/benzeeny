@@ -1,1 +1,1 @@
-plugins { kotlin("jvm") version "2.0.21" apply false }
+// Plugin versions live in settings.gradle.kts.

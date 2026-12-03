@@ -1,0 +1,46 @@
+package fuel.app.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import fuel.core.FuelGrade
+import fuel.core.MaintenanceItem
+import fuel.core.Refuel
+import fuel.core.Trip
+
+@Entity(tableName = "trips")
+data class TripEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startMs: Long,
+    val endMs: Long,
+    val distanceKm: Double,
+) {
+    fun toCore() = Trip(id, startMs, endMs, distanceKm)
+}
+
+@Entity(tableName = "refuels")
+data class RefuelEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timeMs: Long,
+    val liters: Double,
+    val egp: Double,
+    val grade: String,
+    val full: Boolean,
+) {
+    fun toCore() = Refuel(id, timeMs, liters, egp, runCatching { FuelGrade.valueOf(grade) }.getOrDefault(FuelGrade.G92), full)
+}
+
+@Entity(tableName = "maintenance")
+data class MaintenanceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val intervalKm: Int?,
+    val intervalMonths: Int?,
+    val lastOdoKm: Double,
+    val lastDoneMs: Long,
+) {
+    fun toCore() = MaintenanceItem(id, name, intervalKm, intervalMonths, lastOdoKm, lastDoneMs)
+
+    companion object {
+        fun from(i: MaintenanceItem) = MaintenanceEntity(i.id, i.name, i.intervalKm, i.intervalMonths, i.lastOdoKm, i.lastDoneMs)
+    }
+}

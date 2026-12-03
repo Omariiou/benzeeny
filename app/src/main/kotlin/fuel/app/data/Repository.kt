@@ -1,0 +1,158 @@
+package fuel.app.data
+
+import fuel.core.ConsumptionEstimator
+import fuel.core.DefaultMaintenance
+import fuel.core.DueStatus
+import fuel.core.FuelGrade
+import fuel.core.MaintenanceCalculator
+import fuel.core.MaintenanceItem
+import fuel.core.Refuel
+import fuel.core.RefuelInput
+import fuel.core.ResolvedRefuel
+import fuel.core.TankCalculator
+import fuel.core.TankState
+import fuel.core.Trip
+import fuel.core.tripCostEgp
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import java.util.Calendar
+
+data class TripRow(val trip: Trip, val liters: Double, val egp: Double)
+
+data class Dashboard(
+    val tank: TankState,
+    val rateL100: Double,
+    val measurements: Int,
+    val lastTrip: TripRow?,
+    val monthKm: Double,
+    val monthEgp: Double,
+    val odoKm: Double,
+    val topMaintenance: DueStatus?,
+    val lastRefuelId: Long?,
+    val grade: FuelGrade,
+)
+
+class Repository(
+    db: AppDatabase,
+    private val settings: Settings,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val dao = db.dao()
+
+    companion object { const val MIN_TRIP_KM = 0.3 }
+
+    // ---- trips ----
+
+    /** Returns null (and stores nothing) for trips shorter than 300 m. */
+    suspend fun saveTrip(startMs: Long, endMs: Long, distanceKm: Double): Long? =
+        if (distanceKm < MIN_TRIP_KM) null else dao.insertTrip(TripEntity(startMs = startMs, endMs = endMs, distanceKm = distanceKm))
+
+    suspend fun deleteTrip(id: Long) = dao.deleteTrip(id)
+
+    fun trips(): Flow<List<TripRow>> = combine(dao.tripsFlow(), dao.refuelsFlow(), settings.flow) { t, r, s ->
+        val trips = t.map { it.toCore() }
+        val refuels = r.map { it.toCore() }
+        val rate = ConsumptionEstimator.currentRate(refuels, trips)
+        val price = s.prices.price(currentGrade(refuels, s))
+        trips.reversed().map { row(it, rate, price) }
+    }
+
+    /** Per-trip fuel uses the consumption rate known now (v1 simplification). */
+    suspend fun rowFor(distanceKm: Double): TripRow {
+        val trips = dao.trips().map { it.toCore() }
+        val refuels = dao.refuels().map { it.toCore() }
+        val s = settings.current
+        val rate = ConsumptionEstimator.currentRate(refuels, trips)
+        return row(Trip(0, 0, 0, distanceKm), rate, s.prices.price(currentGrade(refuels, s)))
+    }
+
+    // ---- refuels ----
+
+    suspend fun addRefuel(egp: Double?, liters: Double?, grade: FuelGrade, full: Boolean): ResolvedRefuel {
+        val r = RefuelInput.resolve(egp, liters, grade, settings.current.prices)
+        dao.insertRefuel(RefuelEntity(timeMs = clock(), liters = r.liters, egp = r.egp, grade = grade.name, full = full))
+        r.newPrice?.let { p -> settings.update { it.copy(prices = it.prices.with(grade, p)) } }
+        return r
+    }
+
+    fun refuels(): Flow<List<Refuel>> = combine(dao.refuelsFlow(), settings.flow) { r, _ -> r.map { it.toCore() }.reversed() }
+
+    suspend fun deleteRefuel(id: Long) = dao.deleteRefuel(id)
+
+    // ---- dashboard ----
+
+    fun dashboard(): Flow<Dashboard> =
+        combine(dao.tripsFlow(), dao.refuelsFlow(), dao.itemsFlow(), settings.flow) { t, r, m, s -> compute(t, r, m, s) }
+
+    suspend fun snapshot(): Dashboard = compute(dao.trips(), dao.refuels(), dao.items(), settings.current)
+
+    private fun compute(t: List<TripEntity>, r: List<RefuelEntity>, m: List<MaintenanceEntity>, s: CarSettings): Dashboard {
+        val trips = t.map { it.toCore() }
+        val refuels = r.map { it.toCore() }
+        val rate = ConsumptionEstimator.currentRate(refuels, trips)
+        val grade = currentGrade(refuels, s)
+        val price = s.prices.price(grade)
+        val monthStart = startOfMonth()
+        val monthTrips = trips.filter { it.startMs >= monthStart }
+        val odo = odometer(trips, s)
+        return Dashboard(
+            tank = TankCalculator.state(s.tankCapacityL, refuels, trips, rate),
+            rateL100 = rate,
+            measurements = ConsumptionEstimator.measurements(refuels, trips).size,
+            lastTrip = trips.lastOrNull()?.let { row(it, rate, price) },
+            monthKm = monthTrips.sumOf { it.distanceKm },
+            monthEgp = monthTrips.sumOf { tripCostEgp(it.distanceKm, rate, price) },
+            odoKm = odo,
+            topMaintenance = MaintenanceCalculator.sorted(m.map { it.toCore() }, odo, clock()).firstOrNull(),
+            lastRefuelId = refuels.maxByOrNull { it.timeMs }?.id,
+            grade = grade,
+        )
+    }
+
+    // ---- odometer & maintenance ----
+
+    private fun odometer(trips: List<Trip>, s: CarSettings) = s.initialOdoKm + trips.sumOf { it.distanceKm } + s.odoOffsetKm
+
+    suspend fun currentOdometer(): Double = odometer(dao.trips().map { it.toCore() }, settings.current)
+
+    /** Corrects the app's odometer to match the car's; future trips add on top. */
+    suspend fun setOdometer(km: Double) {
+        val sum = dao.trips().sumOf { it.distanceKm }
+        settings.update { it.copy(odoOffsetKm = km - it.initialOdoKm - sum) }
+    }
+
+    fun maintenance(): Flow<List<DueStatus>> = combine(dao.itemsFlow(), dao.tripsFlow(), settings.flow) { m, t, s ->
+        MaintenanceCalculator.sorted(m.map { it.toCore() }, odometer(t.map { it.toCore() }, s), clock())
+    }
+
+    suspend fun maintenanceSnapshot(): List<DueStatus> =
+        MaintenanceCalculator.sorted(dao.items().map { it.toCore() }, currentOdometer(), clock())
+
+    suspend fun markDone(itemId: Long) {
+        val item = dao.item(itemId) ?: return
+        dao.upsertItem(item.copy(lastOdoKm = currentOdometer(), lastDoneMs = clock()))
+    }
+
+    suspend fun upsertItem(item: MaintenanceItem): Long = dao.upsertItem(MaintenanceEntity.from(item))
+
+    suspend fun deleteItem(id: Long) = dao.deleteItem(id)
+
+    suspend fun seedMaintenanceIfEmpty() {
+        if (dao.items().isNotEmpty()) return
+        dao.insertItems(DefaultMaintenance.items(currentOdometer(), clock()).map { MaintenanceEntity.from(it).copy(id = 0) })
+    }
+
+    // ---- helpers ----
+
+    private fun currentGrade(refuels: List<Refuel>, s: CarSettings) =
+        refuels.maxByOrNull { it.timeMs }?.grade ?: s.defaultGrade
+
+    private fun row(trip: Trip, rate: Double, price: Double) =
+        TripRow(trip, trip.distanceKm * rate / 100, tripCostEgp(trip.distanceKm, rate, price))
+
+    private fun startOfMonth(): Long = Calendar.getInstance().apply {
+        timeInMillis = clock()
+        set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
