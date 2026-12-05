@@ -14,6 +14,7 @@ import fuel.core.FuelGrade
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +50,20 @@ class AlertsTest {
         repo.saveTrip(now, now + 1, 600.0) // 55 - 42 = 13 L ≈ 24 %
         checker.checkFuel(); checker.checkFuel()
         assertEquals(1, posted())
+    }
+
+    @Test fun lowFuelEscalatesOnceToCritical() = runBlocking {
+        repo.addRefuel(null, 40.0, FuelGrade.G92, full = true)
+        now += 1000
+        repo.saveTrip(now, now + 1, 600.0) // ≈ 24 % -> LOW
+        checker.checkFuel()
+        now += 1000
+        repo.saveTrip(now, now + 1, 120.0) // 13 - 8.4 = 4.6 L ≈ 8 % -> CRITICAL
+        checker.checkFuel(); checker.checkFuel()
+        val texts = shadowOf(ctx.getSystemService(NotificationManager::class.java)).allNotifications
+        assertEquals(1, texts.size) // same id: the critical alert replaces the low one
+        assertTrue(texts.single().extras.getCharSequence("android.title").toString().contains("على الآخر"))
+        assertTrue(texts.single().extras.getCharSequence("android.text").toString().contains("ج على الأقل"))
     }
 
     @Test fun noLowFuelAlertWhenUnknown() = runBlocking {

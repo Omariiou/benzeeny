@@ -11,6 +11,8 @@ import fuel.core.Odometer
 import fuel.core.Refuel
 import fuel.core.RefuelInput
 import fuel.core.ResolvedRefuel
+import fuel.core.RefillAdvice
+import fuel.core.RefillAdvisor
 import fuel.core.TankCalculator
 import fuel.core.TankState
 import fuel.core.Trip
@@ -38,6 +40,8 @@ data class Dashboard(
     val topMaintenance: DueStatus?,
     val lastRefuelId: Long?,
     val grade: FuelGrade,
+    /** How much to put in to get back to a safe level; null while the tank is unknown. */
+    val refill: RefillAdvice? = null,
 )
 
 class Repository(
@@ -126,8 +130,9 @@ class Repository(
         val monthStart = startOfMonth()
         val monthTrips = trips.filter { it.startMs >= monthStart }
         val odo = odometer(trips, s)
+        val tank = TankCalculator.state(s.tankCapacityL, refuels, trips, rate)
         return Dashboard(
-            tank = TankCalculator.state(s.tankCapacityL, refuels, trips, rate),
+            tank = tank,
             rateL100 = rate,
             measurements = ConsumptionEstimator.measurements(refuels, trips).size,
             lastTrip = trips.lastOrNull()?.let { row(it, rate, price) },
@@ -137,6 +142,7 @@ class Repository(
             topMaintenance = MaintenanceCalculator.sorted(m.map { it.toCore() }, odo, clock()).firstOrNull(),
             lastRefuelId = refuels.maxByOrNull { it.timeMs }?.id,
             grade = grade,
+            refill = RefillAdvisor.advise(tank, s.tankCapacityL, price),
         )
     }
 

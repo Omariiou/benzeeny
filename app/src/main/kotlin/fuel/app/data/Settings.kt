@@ -2,6 +2,7 @@ package fuel.app.data
 
 import android.content.Context
 import fuel.core.FuelGrade
+import fuel.core.FuelLevel
 import fuel.core.PriceBook
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +79,11 @@ class AlertState(context: Context) {
     var lowFuelAlertedForRefuelId: Long?
         get() = prefs.getLong("low_fuel_refuel", -1L).takeIf { it >= 0 }
         set(v) = prefs.edit().putLong("low_fuel_refuel", v ?: -1L).apply()
+
+    var lowFuelAlertedLevel: FuelLevel?
+        get() = prefs.getString("low_fuel_level", null)?.let { n -> FuelLevel.values().firstOrNull { it.name == n } }
+            ?: lowFuelAlertedForRefuelId?.let { FuelLevel.LOW } // alerts saved before levels existed
+        set(v) = prefs.edit().putString("low_fuel_level", v?.name).apply()
 
     fun lastMaintenanceReminder(itemId: Long): Long? =
         prefs.getLong("maint_$itemId", -1L).takeIf { it >= 0 }

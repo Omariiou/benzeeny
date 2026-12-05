@@ -44,6 +44,9 @@ class TripService : Service() {
         val active: StateFlow<Boolean> = _active
         private val _liveKm = MutableStateFlow(0.0)
         val liveKm: StateFlow<Double> = _liveKm
+        private val _closing = MutableStateFlow(false)
+        /** The car's signal is gone and the trip will close at the end of the grace period. */
+        val closing: StateFlow<Boolean> = _closing
 
         /** Starts a trip, or adds [source] to the trip already running. */
         fun start(ctx: Context, source: TripSource) {
@@ -94,6 +97,7 @@ class TripService : Service() {
             while (isActive) {
                 delay(10_000)
                 controller.tick()
+                _closing.value = controller.closing
             }
         }
     }
@@ -114,6 +118,7 @@ class TripService : Service() {
             ACTION_STOP -> controller.manualStop()
             else -> if (!controller.active) stopSelf()
         }
+        _closing.value = controller.closing
         return START_NOT_STICKY
     }
 
@@ -159,6 +164,7 @@ class TripService : Service() {
             }
             Graph.alerts.runAll()
             _active.value = false
+            _closing.value = false
             _liveKm.value = 0.0
             ServiceCompat.stopForeground(this@TripService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -168,6 +174,7 @@ class TripService : Service() {
     override fun onDestroy() {
         stopLocation()
         _active.value = false
+        _closing.value = false
         scope.cancel()
         super.onDestroy()
     }

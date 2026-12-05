@@ -18,6 +18,8 @@ import fuel.app.notify.gradeLabel
 import fuel.app.tracking.TripService
 import fuel.app.tracking.TripSource
 import fuel.core.FuelGrade
+import fuel.core.FuelLevel
+import fuel.core.LowFuelRule
 import fuel.core.TankState
 import fuel.core.parseNumber
 import kotlinx.coroutines.launch
@@ -28,6 +30,7 @@ fun HomeScreen() {
     val dash by remember { Graph.repo.dashboard() }.collectAsStateWithLifecycle(initialValue = null)
     val active by TripService.active.collectAsStateWithLifecycle()
     val liveKm by TripService.liveKm.collectAsStateWithLifecycle()
+    val closing by TripService.closing.collectAsStateWithLifecycle()
     var showRefuel by remember { mutableStateOf(false) }
     val d = dash ?: return
 
@@ -70,7 +73,13 @@ fun HomeScreen() {
             onClick = { if (active) TripService.stop(ctx) else TripService.start(ctx, TripSource.MANUAL) },
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
-            Text(if (active) "اقفل المشوار (${fmt(liveKm, 1)} كم)" else "ابدأ مشوار يدوي")
+            Text(
+                when {
+                    active && closing -> "بيتقفل تلقائي (${fmt(liveKm, 1)} كم) · اضغط تقفله دلوقتي"
+                    active -> "اقفل المشوار (${fmt(liveKm, 1)} كم)"
+                    else -> "ابدأ مشوار يدوي"
+                }
+            )
         }
     }
 
@@ -85,7 +94,7 @@ private fun TankCard(d: Dashboard) {
             when (val t = d.tank) {
                 is TankState.Unknown -> Text("محتاج تفويلة كاملة عشان الحساب يبقى دقيق", style = MaterialTheme.typography.titleMedium)
                 is TankState.Known -> {
-                    val low = t.percent <= 25 || t.rangeKm < 50
+                    val low = LowFuelRule.level(t) != FuelLevel.OK
                     Text("${t.percent}٪", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Light)
                     LinearProgressIndicator(
                         progress = { (t.percent / 100f).coerceIn(0f, 1f) },
@@ -94,6 +103,12 @@ private fun TankCard(d: Dashboard) {
                         trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     )
                     Text("تقدر تمشي حوالي ${fmt(t.rangeKm, 0)} كم · ${fmt(t.liters, 1)} لتر")
+                    d.refill?.takeIf { low && it.safeEgp > 0 }?.let { r ->
+                        Text(
+                            "موّن بـ ${fmt(r.safeEgp, 0)} ج على الأقل (~${fmt(r.safeLiters, 0)} لتر) عشان توصل لنص التانك · الفُل ≈ ${fmt(r.fullEgp, 0)} ج",
+                            color = Warning,
+                        )
+                    }
                 }
             }
         }
