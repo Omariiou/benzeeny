@@ -39,4 +39,19 @@ class DistanceTest {
         for (i in 0 until 10) t.add(fix(30.0 + i * deg100m, 31.0, i * 10L))
         assertEquals(0.9, t.distanceKm, 0.01)
     }
+
+    @Test fun standingDriftNotCounted() {
+        val t = TrackAccumulator()
+        val m = deg100m / 100
+        // 5 minutes parked, fix wandering up to ~14 m around the same spot every 3 s
+        for (i in 0 until 100) t.add(fix(30.0 + ((i * 7) % 13 - 6) * m, 31.0 + ((i * 5) % 9 - 4) * m, i * 3L, acc = 20f))
+        assertEquals(0.0, t.distanceKm, 1e-9)
+    }
+
+    @Test fun slowCrawlStillCounted() {
+        val t = TrackAccumulator()
+        // 3 m every 3 s (~3.6 km/h) for 100 m: each step is below accuracy, the total is not
+        for (i in 0..34) t.add(fix(30.0 + i * 3 * deg100m / 100, 31.0, i * 3L, acc = 15f))
+        assertEquals(0.1, t.distanceKm, 0.02)
+    }
 }

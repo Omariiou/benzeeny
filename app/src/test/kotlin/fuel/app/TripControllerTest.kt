@@ -95,4 +95,37 @@ class TripControllerTest {
         c.onStart(BLUETOOTH); c.manualStop()
         assertEquals(setOf(BLUETOOTH), closed[1].sources)
     }
+
+    @Test fun distanceFreezesWhenBluetoothDisconnects() {
+        c.onStart(BLUETOOTH); drive(10)
+        c.onRelease(BLUETOOTH)
+        val kmAtDisconnect = c.currentKm
+        // walking away with the phone during the grace period
+        repeat(5) { i -> now += 10_000; c.onFix(GeoFix(30.0 + (10 + i) * deg100m, 31.0, 5f, now)) }
+        assertEquals(kmAtDisconnect, c.currentKm, 1e-9)
+        now += 120_000; c.tick()
+        assertEquals(0.9, closed.single().km, 0.01)
+    }
+
+    @Test fun bluetoothDisconnectEndsTripEvenIfAutoHolds() {
+        c.onStart(BLUETOOTH); c.onStart(AUTO); drive(5)
+        c.onRelease(BLUETOOTH); val at = now
+        now += 120_000; c.tick()
+        assertEquals(at, closed.single().end)
+        assertFalse(c.active)
+    }
+
+    @Test fun reconnectResumesCounting() {
+        c.onStart(BLUETOOTH); drive(5)              // 0.4 km
+        c.onRelease(BLUETOOTH); now += 30_000
+        c.onStart(BLUETOOTH)
+        repeat(5) { i -> now += 10_000; c.onFix(GeoFix(30.0 + (5 + i) * deg100m, 31.0, 5f, now)) }
+        c.manualStop()
+        assertEquals(0.9, closed.single().km, 0.01)
+    }
+
+    @Test fun manualTripIgnoresBluetoothDisconnect() {
+        c.onStart(MANUAL); c.onStart(BLUETOOTH); c.onRelease(BLUETOOTH); now += 600_000; c.tick()
+        assertTrue(c.active)
+    }
 }
