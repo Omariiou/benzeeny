@@ -74,7 +74,7 @@ fun HomeScreen() {
         }
     }
 
-    if (showRefuel) RefuelDialog(d.grade) { showRefuel = false }
+    if (showRefuel) RefuelDialog(d.grade, d.odoKm) { showRefuel = false }
 }
 
 @Composable
@@ -101,13 +101,15 @@ private fun TankCard(d: Dashboard) {
 }
 
 @Composable
-fun RefuelDialog(initialGrade: FuelGrade, onDismiss: () -> Unit) {
+fun RefuelDialog(initialGrade: FuelGrade, expectedOdoKm: Double, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var egp by remember { mutableStateOf("") }
     var liters by remember { mutableStateOf("") }
     var grade by remember { mutableStateOf(initialGrade) }
     var full by remember { mutableStateOf(true) }
+    var odo by remember { mutableStateOf("") }
+    var odoReset by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
@@ -115,7 +117,7 @@ fun RefuelDialog(initialGrade: FuelGrade, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("فوّلت") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("اكتب الرقمين اللي على شاشة الطلمبة، أو واحد منهم", style = MaterialTheme.typography.bodySmall)
                 NumberField("المبلغ (جنيه)", egp) { egp = it; error = null }
                 NumberField("اللترات", liters) { liters = it; error = null }
@@ -124,6 +126,7 @@ fun RefuelDialog(initialGrade: FuelGrade, onDismiss: () -> Unit) {
                     Text("فوّلت على الآخر", Modifier.weight(1f))
                     Switch(checked = full, onCheckedChange = { full = it })
                 }
+                OdometerInput("عداد العربية (اختياري)", expectedOdoKm, odo, { odo = it; error = null }, odoReset) { odoReset = it }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -135,9 +138,14 @@ fun RefuelDialog(initialGrade: FuelGrade, onDismiss: () -> Unit) {
                     error = "اكتب المبلغ أو اللترات"
                     return@TextButton
                 }
+                if (!odometerReady(odo, expectedOdoKm, odoReset)) {
+                    error = "رقم العداد مش واضح، أو أكّد إنه اترستر"
+                    return@TextButton
+                }
+                val o = parseNumber(odo)?.takeIf { it >= 0 }
                 saving = true
                 scope.launch {
-                    val r = Graph.repo.addRefuel(e, l, grade, full)
+                    val r = Graph.repo.addRefuel(e, l, grade, full, o, odoReset)
                     r.newPrice?.let {
                         Toast.makeText(ctx, "سعر ${gradeLabel(grade)} بقى ${fmt(it, 2)} ج، حدّثته", Toast.LENGTH_LONG).show()
                     }

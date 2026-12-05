@@ -29,8 +29,10 @@ data class RefuelEntity(
     val egp: Double,
     val grade: String,
     val full: Boolean,
+    /** The car's odometer as shown on the dashboard at this fill, if recorded. */
+    val odoKm: Double? = null,
 ) {
-    fun toCore() = Refuel(id, timeMs, liters, egp, runCatching { FuelGrade.valueOf(grade) }.getOrDefault(FuelGrade.G92), full)
+    fun toCore() = Refuel(id, timeMs, liters, egp, runCatching { FuelGrade.valueOf(grade) }.getOrDefault(FuelGrade.G92), full, odoKm)
 }
 
 @Entity(tableName = "maintenance")

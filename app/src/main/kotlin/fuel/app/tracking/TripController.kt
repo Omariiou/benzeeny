@@ -9,6 +9,8 @@ enum class TripSource(val label: String) {
     BLUETOOTH("بلوتوث"),
     AUTO("تلقائي"),
     TAG("سمارت تاج"),
+    /** Not a real trip: km the car's odometer shows that the phone never recorded. */
+    ODOMETER("فرق العداد"),
 }
 
 /**
