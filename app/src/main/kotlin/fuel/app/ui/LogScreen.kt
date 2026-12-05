@@ -7,12 +7,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fuel.app.Graph
 import fuel.app.notify.fmt
 import fuel.app.notify.gradeLabel
+import fuel.app.tracking.TripSource
 import kotlinx.coroutines.launch
 
 /** Trips and refuels, newest first; wrong entries can be deleted. */
@@ -29,7 +31,16 @@ fun LogScreen() {
         items(trips, key = { "t${it.trip.id}" }) { r ->
             ListItem(
                 headlineContent = { Text("${fmt(r.trip.distanceKm, 1)} كم · ${fmt(r.egp, 0)} ج") },
-                supportingContent = { Text("${formatDate(r.trip.startMs)} · ${fmt(r.liters, 1)} لتر") },
+                supportingContent = {
+                    Column {
+                        Text("${formatDate(r.trip.startMs)} · ${fmt(r.liters, 1)} لتر" + sourceLabel(r.sources)?.let { " · $it" }.orEmpty())
+                        if (r.needsConfirm) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("مستني تأكيد — مش متحسب", color = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(onClick = { scope.launch { Graph.repo.confirmTrip(r.trip.id); Graph.alerts.runAll() } }) { Text("عربيتي") }
+                        }
+                    }
+                },
                 trailingContent = {
                     IconButton(onClick = { confirm = Pair("تمسح المشوار ده؟", suspend { Graph.repo.deleteTrip(r.trip.id) }) }) {
                         Icon(Icons.Filled.Delete, contentDescription = "امسح")
@@ -63,6 +74,10 @@ fun LogScreen() {
         )
     }
 }
+
+private fun sourceLabel(sources: String): String? =
+    sources.split(',').mapNotNull { n -> TripSource.values().firstOrNull { it.name == n }?.label }
+        .takeIf { it.isNotEmpty() }?.joinToString(" + ")
 
 @Composable
 private fun Header(text: String) =

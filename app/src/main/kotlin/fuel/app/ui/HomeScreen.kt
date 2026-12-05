@@ -16,6 +16,7 @@ import fuel.app.data.Dashboard
 import fuel.app.notify.fmt
 import fuel.app.notify.gradeLabel
 import fuel.app.tracking.TripService
+import fuel.app.tracking.TripSource
 import fuel.core.FuelGrade
 import fuel.core.TankState
 import fuel.core.parseNumber
@@ -66,7 +67,7 @@ fun HomeScreen() {
         }
 
         OutlinedButton(
-            onClick = { if (active) TripService.stop(ctx) else TripService.start(ctx) },
+            onClick = { if (active) TripService.stop(ctx) else TripService.start(ctx, TripSource.MANUAL) },
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
             Text(if (active) "اقفل المشوار (${fmt(liveKm, 1)} كم)" else "ابدأ مشوار يدوي")

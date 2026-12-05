@@ -1,5 +1,7 @@
 package fuel.app.ui
 
+import android.Manifest
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,12 +10,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fuel.app.Graph
 import fuel.app.notify.fmt
+import fuel.app.tracking.DrivingDetector
+import fuel.app.tracking.TrackingModes
 import fuel.app.notify.gradeLabel
 import fuel.core.FuelGrade
 import fuel.core.parseNumber
@@ -44,18 +49,47 @@ fun SettingsScreen() {
             runCatching {
                 val json = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: error("empty")
                 Graph.backup.import(json)
+                TrackingModes.sync(ctx)
             }.onSuccess { Toast.makeText(ctx, "رجّعت البيانات من النسخة الاحتياطية", Toast.LENGTH_SHORT).show() }
                 .onFailure { Toast.makeText(ctx, "الملف ده مش نسخة احتياطية صالحة", Toast.LENGTH_LONG).show() }
         }
+    }
+
+    fun setMode(change: (fuel.app.data.CarSettings) -> fuel.app.data.CarSettings) {
+        Graph.settings.update(change)
+        TrackingModes.sync(ctx)
+    }
+    val arPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) setMode { it.copy(autoEnabled = true) }
+        else Toast.makeText(ctx, "محتاج صلاحية \"النشاط البدني\" عشان يعرف إنك راكب عربية", Toast.LENGTH_LONG).show()
     }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Section("بلوتوث العربية")
-        Text(s.btName ?: "مش متحدد — المشاوير هتتسجّل يدوي بس")
-        OutlinedButton(onClick = { pickBt = true }) { Text("اختار جهاز") }
+        Section("طرق تسجيل المشوار")
+        Hint("تقدر تشغّل أكتر من طريقة مع بعض. لو اتنين لقطوا نفس المشوار، بيتحسب مرة واحدة.")
+
+        ModeRow("يدوي", "زرار «ابدأ مشوار يدوي» في الرئيسية. شغّال دايمًا.", checked = true, enabled = false) {}
+
+        ModeRow("بلوتوث العربية", s.btName?.let { "بيبدأ لما التليفون يتوصل بـ $it" } ?: "اختار جهاز البلوتوث الأول",
+            checked = s.btEnabled) { on -> setMode { it.copy(btEnabled = on) } }
+        if (s.btEnabled) OutlinedButton(onClick = { pickBt = true }) { Text(if (s.btName == null) "اختار جهاز" else "غيّر الجهاز") }
+
+        ModeRow("البرنامج يعرف لوحده", "التليفون يحس إنك راكب عربية. مش بيفرّق عربيتك من أوبر، فكل مشوار بيستنى تأكيدك.",
+            checked = s.autoEnabled) { on ->
+            if (on && !DrivingDetector.hasPermission(ctx) && Build.VERSION.SDK_INT >= 29) {
+                arPermission.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+            } else setMode { it.copy(autoEnabled = on) }
+        }
+
+        ModeRow("سمارت تاج", "بيضيف أيقونة «بنزيني ⏯ مشوار». ضغطة تبدأ المشوار والضغطة اللي بعدها تقفله.",
+            checked = s.tagEnabled) { on -> setMode { it.copy(tagEnabled = on) } }
+        if (s.tagEnabled) Hint(
+            "الربط في SmartThings: افتح التاج ← Automation ← Pressed ← اختار روتين من Modes and Routines. " +
+                "الروتين ده اعمله في Modes and Routines وخلّي فعله «فتح تطبيق» واختار «بنزيني ⏯ مشوار»."
+        )
 
         Section("العربية")
         NumberField("سعة التانك (لتر)", tank) {
@@ -103,6 +137,22 @@ fun SettingsScreen() {
         Graph.settings.update { it.copy(btAddress = d.address, btName = d.name) }
         pickBt = false
     }, onDismiss = { pickBt = false })
+}
+
+@Composable
+private fun Hint(text: String) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun ModeRow(title: String, desc: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Hint(desc)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
 }
 
 @Composable

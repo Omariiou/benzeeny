@@ -14,6 +14,7 @@ interface FuelDao {
     @Query("SELECT * FROM trips ORDER BY startMs") fun tripsFlow(): Flow<List<TripEntity>>
     @Query("SELECT * FROM trips ORDER BY startMs") suspend fun trips(): List<TripEntity>
     @Query("DELETE FROM trips") suspend fun clearTrips()
+    @Query("UPDATE trips SET needsConfirm = 0 WHERE id = :id") suspend fun confirmTrip(id: Long)
 
     @Insert suspend fun insertRefuel(r: RefuelEntity): Long
     @Insert suspend fun insertRefuels(r: List<RefuelEntity>)

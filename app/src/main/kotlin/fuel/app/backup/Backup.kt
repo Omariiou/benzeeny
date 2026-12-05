@@ -17,9 +17,10 @@ class Backup(db: AppDatabase, private val settings: Settings) {
     suspend fun export(): String {
         val s = settings.current
         return JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
             put("trips", JSONArray(dao.trips().map {
                 JSONObject().put("startMs", it.startMs).put("endMs", it.endMs).put("km", it.distanceKm)
+                    .put("sources", it.sources).put("needsConfirm", it.needsConfirm)
             }))
             put("refuels", JSONArray(dao.refuels().map {
                 JSONObject().put("timeMs", it.timeMs).put("liters", it.liters).put("egp", it.egp)
@@ -33,6 +34,9 @@ class Backup(db: AppDatabase, private val settings: Settings) {
             put("settings", JSONObject().apply {
                 put("btAddress", s.btAddress ?: JSONObject.NULL)
                 put("btName", s.btName ?: JSONObject.NULL)
+                put("modeBt", s.btEnabled)
+                put("modeAuto", s.autoEnabled)
+                put("modeTag", s.tagEnabled)
                 put("tank", s.tankCapacityL)
                 put("odoInitial", s.initialOdoKm)
                 put("odoOffset", s.odoOffsetKm)
@@ -46,7 +50,8 @@ class Backup(db: AppDatabase, private val settings: Settings) {
     suspend fun import(json: String) {
         val root = JSONObject(json)
         val trips = root.getJSONArray("trips").objects().map {
-            TripEntity(startMs = it.getLong("startMs"), endMs = it.getLong("endMs"), distanceKm = it.getDouble("km"))
+            TripEntity(startMs = it.getLong("startMs"), endMs = it.getLong("endMs"), distanceKm = it.getDouble("km"),
+                sources = it.optString("sources", ""), needsConfirm = it.optBoolean("needsConfirm", false))
         }
         val refuels = root.getJSONArray("refuels").objects().map {
             RefuelEntity(timeMs = it.getLong("timeMs"), liters = it.getDouble("liters"), egp = it.getDouble("egp"),
@@ -67,6 +72,9 @@ class Backup(db: AppDatabase, private val settings: Settings) {
             it.copy(
                 btAddress = if (st.isNull("btAddress")) null else st.getString("btAddress"),
                 btName = if (st.isNull("btName")) null else st.getString("btName"),
+                btEnabled = st.optBoolean("modeBt", it.btEnabled),
+                autoEnabled = st.optBoolean("modeAuto", it.autoEnabled),
+                tagEnabled = st.optBoolean("modeTag", it.tagEnabled),
                 tankCapacityL = st.getDouble("tank"),
                 initialOdoKm = st.getDouble("odoInitial"),
                 odoOffsetKm = st.getDouble("odoOffset"),

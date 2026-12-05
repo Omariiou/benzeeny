@@ -11,7 +11,9 @@ import fuel.app.Graph
 class CarBluetoothReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Graph.init(ctx)
-        val target = Graph.settings.current.btAddress ?: return
+        val settings = Graph.settings.current
+        if (!settings.btEnabled) return
+        val target = settings.btAddress ?: return
         val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
         } else {
@@ -19,8 +21,8 @@ class CarBluetoothReceiver : BroadcastReceiver() {
         }
         if (device?.address != target) return
         when (intent.action) {
-            BluetoothDevice.ACTION_ACL_CONNECTED -> TripService.start(ctx)
-            BluetoothDevice.ACTION_ACL_DISCONNECTED -> TripService.disconnected(ctx)
+            BluetoothDevice.ACTION_ACL_CONNECTED -> TripService.start(ctx, TripSource.BLUETOOTH)
+            BluetoothDevice.ACTION_ACL_DISCONNECTED -> TripService.release(ctx, TripSource.BLUETOOTH)
         }
     }
 }

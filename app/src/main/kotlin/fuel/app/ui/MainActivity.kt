@@ -21,16 +21,18 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fuel.app.Graph
 import fuel.app.tracking.TripService
+import fuel.app.tracking.TripSource
 
 class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_START_TRIP = "fuel.app.START_TRIP"
+        const val EXTRA_SOURCE = "source"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Graph.init(this)
-        handle(intent)
+        if (savedInstanceState == null) handle(intent)
         setContent { App() }
     }
 
@@ -40,7 +42,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(i: Intent?) {
-        if (i?.action == ACTION_START_TRIP) TripService.start(this)
+        if (i?.action == ACTION_START_TRIP) {
+            val src = i.getStringExtra(EXTRA_SOURCE)?.let { runCatching { TripSource.valueOf(it) }.getOrNull() }
+            TripService.start(this, src ?: TripSource.MANUAL)
+        }
     }
 }
 

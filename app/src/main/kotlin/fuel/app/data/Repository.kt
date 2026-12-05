@@ -17,7 +17,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import java.util.Calendar
 
-data class TripRow(val trip: Trip, val liters: Double, val egp: Double)
+data class TripRow(
+    val trip: Trip,
+    val liters: Double,
+    val egp: Double,
+    val sources: String = "",
+    val needsConfirm: Boolean = false,
+)
 
 data class Dashboard(
     val tank: TankState,
@@ -44,22 +50,32 @@ class Repository(
     // ---- trips ----
 
     /** Returns null (and stores nothing) for trips shorter than 300 m. */
-    suspend fun saveTrip(startMs: Long, endMs: Long, distanceKm: Double): Long? =
-        if (distanceKm < MIN_TRIP_KM) null else dao.insertTrip(TripEntity(startMs = startMs, endMs = endMs, distanceKm = distanceKm))
+    suspend fun saveTrip(
+        startMs: Long,
+        endMs: Long,
+        distanceKm: Double,
+        sources: String = "",
+        needsConfirm: Boolean = false,
+    ): Long? =
+        if (distanceKm < MIN_TRIP_KM) null
+        else dao.insertTrip(TripEntity(startMs = startMs, endMs = endMs, distanceKm = distanceKm, sources = sources, needsConfirm = needsConfirm))
 
     suspend fun deleteTrip(id: Long) = dao.deleteTrip(id)
 
+    /** The driver said an automatically detected trip was in this car; it now counts. */
+    suspend fun confirmTrip(id: Long) = dao.confirmTrip(id)
+
+    /** All trips, newest first; unconfirmed ones are listed but use the rate of confirmed ones. */
     fun trips(): Flow<List<TripRow>> = combine(dao.tripsFlow(), dao.refuelsFlow(), settings.flow) { t, r, s ->
-        val trips = t.map { it.toCore() }
         val refuels = r.map { it.toCore() }
-        val rate = ConsumptionEstimator.currentRate(refuels, trips)
+        val rate = ConsumptionEstimator.currentRate(refuels, counted(t))
         val price = s.prices.price(currentGrade(refuels, s))
-        trips.reversed().map { row(it, rate, price) }
+        t.reversed().map { e -> row(e.toCore(), rate, price).copy(sources = e.sources, needsConfirm = e.needsConfirm) }
     }
 
     /** Per-trip fuel uses the consumption rate known now (v1 simplification). */
     suspend fun rowFor(distanceKm: Double): TripRow {
-        val trips = dao.trips().map { it.toCore() }
+        val trips = counted(dao.trips())
         val refuels = dao.refuels().map { it.toCore() }
         val s = settings.current
         val rate = ConsumptionEstimator.currentRate(refuels, trips)
@@ -87,7 +103,7 @@ class Repository(
     suspend fun snapshot(): Dashboard = compute(dao.trips(), dao.refuels(), dao.items(), settings.current)
 
     private fun compute(t: List<TripEntity>, r: List<RefuelEntity>, m: List<MaintenanceEntity>, s: CarSettings): Dashboard {
-        val trips = t.map { it.toCore() }
+        val trips = counted(t)
         val refuels = r.map { it.toCore() }
         val rate = ConsumptionEstimator.currentRate(refuels, trips)
         val grade = currentGrade(refuels, s)
@@ -113,16 +129,16 @@ class Repository(
 
     private fun odometer(trips: List<Trip>, s: CarSettings) = s.initialOdoKm + trips.sumOf { it.distanceKm } + s.odoOffsetKm
 
-    suspend fun currentOdometer(): Double = odometer(dao.trips().map { it.toCore() }, settings.current)
+    suspend fun currentOdometer(): Double = odometer(counted(dao.trips()), settings.current)
 
     /** Corrects the app's odometer to match the car's; future trips add on top. */
     suspend fun setOdometer(km: Double) {
-        val sum = dao.trips().sumOf { it.distanceKm }
+        val sum = counted(dao.trips()).sumOf { it.distanceKm }
         settings.update { it.copy(odoOffsetKm = km - it.initialOdoKm - sum) }
     }
 
     fun maintenance(): Flow<List<DueStatus>> = combine(dao.itemsFlow(), dao.tripsFlow(), settings.flow) { m, t, s ->
-        MaintenanceCalculator.sorted(m.map { it.toCore() }, odometer(t.map { it.toCore() }, s), clock())
+        MaintenanceCalculator.sorted(m.map { it.toCore() }, odometer(counted(t), s), clock())
     }
 
     suspend fun maintenanceSnapshot(): List<DueStatus> =
@@ -143,6 +159,9 @@ class Repository(
     }
 
     // ---- helpers ----
+
+    /** Trips that count toward fuel, tank and odometer: everything except unconfirmed auto-detected ones. */
+    private fun counted(t: List<TripEntity>): List<Trip> = t.filter { !it.needsConfirm }.map { it.toCore() }
 
     private fun currentGrade(refuels: List<Refuel>, s: CarSettings) =
         refuels.maxByOrNull { it.timeMs }?.grade ?: s.defaultGrade

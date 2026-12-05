@@ -38,30 +38,40 @@ class TripService : Service() {
         const val ACTION_START = "fuel.app.START"
         const val ACTION_DISCONNECTED = "fuel.app.DISCONNECTED"
         const val ACTION_STOP = "fuel.app.STOP"
+        private const val EXTRA_SOURCE = "source"
 
         private val _active = MutableStateFlow(false)
         val active: StateFlow<Boolean> = _active
         private val _liveKm = MutableStateFlow(0.0)
         val liveKm: StateFlow<Double> = _liveKm
 
-        /** Starts a trip (Bluetooth connected or manual start). */
-        fun start(ctx: Context) {
-            val i = Intent(ctx, TripService::class.java).setAction(ACTION_START)
+        /** Starts a trip, or adds [source] to the trip already running. */
+        fun start(ctx: Context, source: TripSource) {
+            val i = Intent(ctx, TripService::class.java).setAction(ACTION_START).putExtra(EXTRA_SOURCE, source.name)
             try {
                 ContextCompat.startForegroundService(ctx, i)
             } catch (e: IllegalStateException) {
                 // Android 12+ may refuse a background start; ask the driver to tap instead of failing silently.
-                Alerts.tapToStart(ctx)
+                Alerts.tapToStart(ctx, source)
             }
         }
 
-        fun disconnected(ctx: Context) {
-            if (_active.value) ctx.startService(Intent(ctx, TripService::class.java).setAction(ACTION_DISCONNECTED))
+        /** [source] no longer vouches for the trip (Bluetooth dropped, phone left the car). */
+        fun release(ctx: Context, source: TripSource) {
+            if (_active.value) ctx.startService(
+                Intent(ctx, TripService::class.java).setAction(ACTION_DISCONNECTED).putExtra(EXTRA_SOURCE, source.name)
+            )
         }
 
         fun stop(ctx: Context) {
             if (_active.value) ctx.startService(Intent(ctx, TripService::class.java).setAction(ACTION_STOP))
         }
+
+        /** Tag press: start a trip if none is running, otherwise end it. */
+        fun toggle(ctx: Context, source: TripSource) = if (_active.value) stop(ctx) else start(ctx, source)
+
+        private fun Intent?.source(): TripSource =
+            this?.getStringExtra(EXTRA_SOURCE)?.let { runCatching { TripSource.valueOf(it) }.getOrNull() } ?: TripSource.MANUAL
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -79,7 +89,7 @@ class TripService : Service() {
     override fun onCreate() {
         super.onCreate()
         Graph.init(this)
-        controller.onTripClosed = { start, end, km -> finishTrip(start, end, km) }
+        controller.onTripClosed = { start, end, km, src, confirm -> finishTrip(start, end, km, src, confirm) }
         scope.launch {
             while (isActive) {
                 delay(10_000)
@@ -91,23 +101,23 @@ class TripService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                if (!goForeground()) {
+                if (!goForeground(intent.source())) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
                 Alerts.cancel(this, Alerts.ID_TAP_TO_START)
-                controller.onConnected()
+                controller.onStart(intent.source())
                 _active.value = true
                 startLocation()
             }
-            ACTION_DISCONNECTED -> controller.onDisconnected()
+            ACTION_DISCONNECTED -> controller.onRelease(intent.source())
             ACTION_STOP -> controller.manualStop()
             else -> if (!controller.active) stopSelf()
         }
         return START_NOT_STICKY
     }
 
-    private fun goForeground(): Boolean {
+    private fun goForeground(source: TripSource): Boolean {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, TripService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
@@ -117,7 +127,7 @@ class TripService : Service() {
             true
         } catch (e: Exception) {
             // Missing location permission or a background-start refusal.
-            Alerts.tapToStart(this)
+            Alerts.tapToStart(this, source)
             false
         }
     }
@@ -138,13 +148,14 @@ class TripService : Service() {
         locationOn = false
     }
 
-    private fun finishTrip(startMs: Long, endMs: Long, km: Double) {
+    private fun finishTrip(startMs: Long, endMs: Long, km: Double, sources: Set<TripSource>, needsConfirm: Boolean) {
         stopLocation()
         scope.launch {
-            val id = Graph.repo.saveTrip(startMs, endMs, km)
+            val id = Graph.repo.saveTrip(startMs, endMs, km, sources.joinToString(",") { it.name }, needsConfirm)
             if (id != null) {
                 val row = Graph.repo.rowFor(km)
-                Alerts.tripSummary(this@TripService, km, row.liters, row.egp)
+                if (needsConfirm) Alerts.confirmTrip(this@TripService, id, km, row.liters, row.egp)
+                else Alerts.tripSummary(this@TripService, km, row.liters, row.egp)
             }
             Graph.alerts.runAll()
             _active.value = false

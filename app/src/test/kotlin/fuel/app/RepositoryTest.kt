@@ -86,4 +86,15 @@ class RepositoryTest {
         repo.seedMaintenanceIfEmpty(); repo.seedMaintenanceIfEmpty()
         assertEquals(9, repo.maintenanceSnapshot().size)
     }
+
+    @Test fun unconfirmedTripDoesNotCountUntilConfirmed() = runBlocking {
+        repo.addRefuel(null, 40.0, FuelGrade.G92, full = true)
+        now += 1000
+        val id = repo.saveTrip(now, now + 1, 100.0, "AUTO", needsConfirm = true)!!
+        assertEquals(55.0, (repo.snapshot().tank as TankState.Known).liters, 1e-9)
+        assertEquals(0.0, repo.currentOdometer(), 1e-9)
+        repo.confirmTrip(id)
+        assertEquals(48.0, (repo.snapshot().tank as TankState.Known).liters, 1e-9)
+        assertEquals(100.0, repo.currentOdometer(), 1e-9)
+    }
 }

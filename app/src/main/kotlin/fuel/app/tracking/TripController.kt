@@ -3,52 +3,79 @@ package fuel.app.tracking
 import fuel.core.GeoFix
 import fuel.core.TrackAccumulator
 
+/** Ways a trip can be started. */
+enum class TripSource(val label: String) {
+    MANUAL("يدوي"),
+    BLUETOOTH("بلوتوث"),
+    AUTO("تلقائي"),
+    TAG("سمارت تاج"),
+}
+
 /**
  * Trip lifecycle, free of Android so it can be tested.
- * A Bluetooth drop shorter than [graceMs] (e.g. while cranking the engine) continues the same trip.
+ *
+ * Several sources can hold the same trip at once (e.g. Bluetooth connected and the phone also
+ * detects driving). The trip only ends when every holding source has let go, after a grace period
+ * of [graceMs] (so a short Bluetooth drop while cranking continues the same trip), or at once on a
+ * manual / tag stop.
+ *
+ * A trip seen only by [TripSource.AUTO] may have been a taxi ride, so it closes as needing confirmation.
  */
 class TripController(
     private val clock: () -> Long,
     private val graceMs: Long = 120_000,
 ) {
-    var onTripClosed: (startMs: Long, endMs: Long, km: Double) -> Unit = { _, _, _ -> }
+    var onTripClosed: (startMs: Long, endMs: Long, km: Double, sources: Set<TripSource>, needsConfirm: Boolean) -> Unit =
+        { _, _, _, _, _ -> }
 
     private var track: TrackAccumulator? = null
     private var startMs = 0L
-    private var disconnectedAt: Long? = null
+    private var releasedAt: Long? = null
+    private val holders = mutableSetOf<TripSource>()
+    private val involved = mutableSetOf<TripSource>()
 
     val active: Boolean get() = track != null
     val currentKm: Double get() = track?.distanceKm ?: 0.0
+    val sources: Set<TripSource> get() = involved.toSet()
 
-    /** Bluetooth connected, or the driver pressed "start". */
-    fun onConnected() {
-        disconnectedAt = null
+    /** A source says the car is being driven. */
+    fun onStart(source: TripSource) {
+        releasedAt = null
+        holders += source
+        involved += source
         if (track == null) {
             track = TrackAccumulator()
             startMs = clock()
         }
     }
 
-    fun onDisconnected() {
-        if (track != null && disconnectedAt == null) disconnectedAt = clock()
+    /** A source (Bluetooth disconnected, phone left the car) stops vouching for the trip. */
+    fun onRelease(source: TripSource) {
+        if (track == null) return
+        holders -= source
+        if (holders.isEmpty() && releasedAt == null) releasedAt = clock()
     }
 
     fun onFix(fix: GeoFix) {
         track?.add(fix)
     }
 
-    /** Call periodically; closes the trip once the grace period after a disconnect has passed. */
+    /** Call periodically; closes the trip once the grace period after the last release has passed. */
     fun tick() {
-        val d = disconnectedAt ?: return
+        val d = releasedAt ?: return
         if (clock() - d >= graceMs) close(d)
     }
 
+    /** The driver ended the trip from the app, the notification or the tag. */
     fun manualStop() = close(clock())
 
     private fun close(endMs: Long) {
         val t = track ?: return
+        val src = involved.toSet()
         track = null
-        disconnectedAt = null
-        onTripClosed(startMs, endMs, t.distanceKm)
+        releasedAt = null
+        holders.clear()
+        involved.clear()
+        onTripClosed(startMs, endMs, t.distanceKm, src, src == setOf(TripSource.AUTO))
     }
 }

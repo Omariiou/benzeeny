@@ -13,6 +13,10 @@ data class TripEntity(
     val startMs: Long,
     val endMs: Long,
     val distanceKm: Double,
+    /** Comma-separated [fuel.app.tracking.TripSource] names that saw this trip. */
+    val sources: String = "",
+    /** Detected automatically only; not counted until the driver confirms it was this car. */
+    val needsConfirm: Boolean = false,
 ) {
     fun toCore() = Trip(id, startMs, endMs, distanceKm)
 }

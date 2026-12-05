@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 data class CarSettings(
     val btAddress: String? = null,
     val btName: String? = null,
+    val btEnabled: Boolean = true,
+    val autoEnabled: Boolean = false,
+    val tagEnabled: Boolean = false,
     val tankCapacityL: Double = 55.0,
     val initialOdoKm: Double = 0.0,
     val odoOffsetKm: Double = 0.0,
@@ -37,6 +40,9 @@ class Settings(context: Context) {
         return CarSettings(
             btAddress = prefs.getString("bt_address", null),
             btName = prefs.getString("bt_name", null),
+            btEnabled = prefs.getBoolean("mode_bt", d.btEnabled),
+            autoEnabled = prefs.getBoolean("mode_auto", d.autoEnabled),
+            tagEnabled = prefs.getBoolean("mode_tag", d.tagEnabled),
             tankCapacityL = prefs.getString("tank", null)?.toDoubleOrNull() ?: d.tankCapacityL,
             initialOdoKm = prefs.getString("odo_initial", null)?.toDoubleOrNull() ?: d.initialOdoKm,
             odoOffsetKm = prefs.getString("odo_offset", null)?.toDoubleOrNull() ?: d.odoOffsetKm,
@@ -52,6 +58,9 @@ class Settings(context: Context) {
         prefs.edit().apply {
             putString("bt_address", s.btAddress)
             putString("bt_name", s.btName)
+            putBoolean("mode_bt", s.btEnabled)
+            putBoolean("mode_auto", s.autoEnabled)
+            putBoolean("mode_tag", s.tagEnabled)
             putString("tank", s.tankCapacityL.toString())
             putString("odo_initial", s.initialOdoKm.toString())
             putString("odo_offset", s.odoOffsetKm.toString())
