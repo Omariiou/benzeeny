@@ -124,8 +124,38 @@ class TripControllerTest {
         assertEquals(0.9, closed.single().km, 0.01)
     }
 
-    @Test fun manualTripIgnoresBluetoothDisconnect() {
-        c.onStart(MANUAL); c.onStart(BLUETOOTH); c.onRelease(BLUETOOTH); now += 600_000; c.tick()
+    @Test fun bluetoothDisconnectEndsManualTrip() {
+        c.onStart(MANUAL); c.onStart(BLUETOOTH); drive(3)
+        c.onRelease(BLUETOOTH); assertTrue(c.closing)
+        now += 120_000; c.tick()
+        assertFalse(c.active)
+    }
+
+    @Test fun bluetoothDisconnectEndsTagTrip() {
+        c.onStart(TAG); c.onStart(BLUETOOTH); c.onRelease(BLUETOOTH); now += 120_000; c.tick()
+        assertFalse(c.active)
+    }
+
+    @Test fun lateAutoStartAfterBluetoothDropIsIgnored() {
+        c.onStart(BLUETOOTH); drive(5)
+        c.onRelease(BLUETOOTH); val at = now
+        now += 30_000; c.onStart(AUTO)              // activity recognition reports "in vehicle" late
+        assertTrue(c.closing)
+        repeat(5) { i -> now += 10_000; c.onFix(GeoFix(30.0 + (5 + i) * deg100m, 31.0, 5f, now)) }
+        now += 120_000; c.tick()
+        assertEquals(at, closed.single().end)
+        assertEquals(0.4, closed.single().km, 0.01)
+    }
+
+    @Test fun bluetoothReconnectAfterLateAutoResumes() {
+        c.onStart(BLUETOOTH); c.onRelease(BLUETOOTH); c.onStart(AUTO)
+        c.onStart(BLUETOOTH); assertFalse(c.closing)
+        now += 600_000; c.tick()
+        assertTrue(c.active)
+    }
+
+    @Test fun bluetoothReleaseWithoutBluetoothInTripDoesNotEndManual() {
+        c.onStart(MANUAL); c.onRelease(BLUETOOTH); now += 600_000; c.tick()
         assertTrue(c.active)
     }
 }

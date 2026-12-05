@@ -2,6 +2,7 @@ package fuel.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,13 +35,43 @@ class TankTest {
         assertEquals(45.0, s.liters, 1e-9)
     }
 
-    @Test fun alertAt25Percent() = assertTrue(LowFuelRule.shouldAlert(TankState.Known(13.75, 25, 196.0), 5, null))
+    private fun k(l: Double, p: Int, r: Double) = TankState.Known(l, p, r)
 
-    @Test fun alertWhenRangeUnder50() = assertTrue(LowFuelRule.shouldAlert(TankState.Known(3.0, 30, 42.9), 5, null))
+    @Test fun alertAt25Percent() = assertEquals(FuelLevel.LOW, LowFuelRule.toAlert(k(13.75, 25, 196.0), 5, null, null))
 
-    @Test fun noRepeatForSameRefuel() = assertFalse(LowFuelRule.shouldAlert(TankState.Known(5.0, 10, 70.0), 5, 5))
+    @Test fun alertWhenRangeUnder50() = assertEquals(FuelLevel.LOW, LowFuelRule.toAlert(k(3.0, 30, 42.9), 5, null, null))
 
-    @Test fun noAlertWhenPlenty() = assertFalse(LowFuelRule.shouldAlert(TankState.Known(30.0, 60, 400.0), 5, null))
+    @Test fun criticalAt10Percent() = assertEquals(FuelLevel.CRITICAL, LowFuelRule.toAlert(k(5.0, 10, 70.0), 5, null, null))
 
-    @Test fun noAlertWhenUnknown() = assertFalse(LowFuelRule.shouldAlert(TankState.Unknown, 5, null))
+    @Test fun noRepeatForSameRefuel() = assertNull(LowFuelRule.toAlert(k(10.0, 20, 140.0), 5, 5, FuelLevel.LOW))
+
+    @Test fun escalatesFromLowToCritical() = assertEquals(FuelLevel.CRITICAL, LowFuelRule.toAlert(k(5.0, 9, 70.0), 5, 5, FuelLevel.LOW))
+
+    @Test fun noRepeatOfCritical() = assertNull(LowFuelRule.toAlert(k(3.0, 5, 40.0), 5, 5, FuelLevel.CRITICAL))
+
+    @Test fun newRefuelAlertsAgain() = assertEquals(FuelLevel.LOW, LowFuelRule.toAlert(k(10.0, 20, 140.0), 6, 5, FuelLevel.CRITICAL))
+
+    @Test fun noAlertWhenPlenty() = assertNull(LowFuelRule.toAlert(k(30.0, 60, 400.0), 5, null, null))
+
+    @Test fun noAlertWhenUnknown() = assertNull(LowFuelRule.toAlert(TankState.Unknown, 5, null, null))
+
+    @Test fun adviceRoundsUpTo50Egp() {
+        // 55 L tank, 11 L left: 16.5 L to half = 367 EGP -> 400 EGP
+        val a = RefillAdvisor.advise(k(11.0, 20, 157.0), 55.0, 22.25)!!
+        assertEquals(400.0, a.safeEgp, 1e-9)
+        assertEquals(400.0 / 22.25, a.safeLiters, 1e-9)
+        assertEquals(44.0, a.fullLiters, 1e-9)
+        assertEquals(979.0, a.fullEgp, 1e-9)
+    }
+
+    @Test fun adviceNeverExceedsFullTank() {
+        // 10 L tank nearly empty: rounding up must not pass the tank's room
+        val a = RefillAdvisor.advise(k(4.5, 45, 64.0), 10.0, 22.25)!!
+        assertTrue(a.safeEgp <= a.fullEgp + 1e-9)
+        assertTrue(a.safeLiters >= 0.5)
+    }
+
+    @Test fun adviceZeroWhenAboveHalf() = assertEquals(0.0, RefillAdvisor.advise(k(40.0, 72, 571.0), 55.0, 22.25)!!.safeEgp, 1e-9)
+
+    @Test fun noAdviceWhenUnknown() = assertNull(RefillAdvisor.advise(TankState.Unknown, 55.0, 22.25))
 }

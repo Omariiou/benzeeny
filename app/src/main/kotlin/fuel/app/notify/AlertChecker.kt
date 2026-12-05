@@ -21,11 +21,11 @@ class AlertChecker(
 
     suspend fun checkFuel() {
         val d = repo.snapshot()
-        val tank = d.tank
-        if (tank is TankState.Known && LowFuelRule.shouldAlert(tank, d.lastRefuelId, state.lowFuelAlertedForRefuelId)) {
-            Alerts.lowFuel(ctx, tank)
-            state.lowFuelAlertedForRefuelId = d.lastRefuelId
-        }
+        val tank = d.tank as? TankState.Known ?: return
+        val level = LowFuelRule.toAlert(tank, d.lastRefuelId, state.lowFuelAlertedForRefuelId, state.lowFuelAlertedLevel) ?: return
+        Alerts.lowFuel(ctx, tank, level, d.refill)
+        state.lowFuelAlertedForRefuelId = d.lastRefuelId
+        state.lowFuelAlertedLevel = level
     }
 
     suspend fun checkMaintenance() {

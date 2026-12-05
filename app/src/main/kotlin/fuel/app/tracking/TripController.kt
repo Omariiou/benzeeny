@@ -23,7 +23,10 @@ enum class TripSource(val label: String) {
  *
  * A trip seen only by [TripSource.AUTO] may have been a taxi ride, so it closes as needing confirmation.
  *
- * The car's Bluetooth is the stronger signal: when it disconnects it also lets go for [TripSource.AUTO].
+ * The car's Bluetooth is the strongest signal: once it has been part of the trip, its disconnect
+ * lets go for every source (manual and tag included), and a late "entered a vehicle" from
+ * [TripSource.AUTO] during the grace period is ignored, since activity recognition often reports
+ * it after the car is already parked. Only a Bluetooth reconnect resumes the trip.
  * Once nobody holds the trip the distance freezes, so walking away from the car during the grace
  * period is not counted; a reconnect within the grace period resumes counting in the same trip.
  */
@@ -37,15 +40,20 @@ class TripController(
     private var track: TrackAccumulator? = null
     private var startMs = 0L
     private var releasedAt: Long? = null
+    private var btLeft = false
     private val holders = mutableSetOf<TripSource>()
     private val involved = mutableSetOf<TripSource>()
 
     val active: Boolean get() = track != null
     val currentKm: Double get() = track?.distanceKm ?: 0.0
     val sources: Set<TripSource> get() = involved.toSet()
+    /** True during the grace period: nobody holds the trip and it will close unless a source returns. */
+    val closing: Boolean get() = track != null && releasedAt != null
 
     /** A source says the car is being driven. */
     fun onStart(source: TripSource) {
+        if (source == TripSource.AUTO && btLeft) return // late "in vehicle" after the car's Bluetooth dropped
+        if (source == TripSource.BLUETOOTH) btLeft = false
         releasedAt = null
         holders += source
         involved += source
@@ -59,7 +67,10 @@ class TripController(
     fun onRelease(source: TripSource) {
         if (track == null) return
         holders -= source
-        if (source == TripSource.BLUETOOTH) holders -= TripSource.AUTO
+        if (source == TripSource.BLUETOOTH && TripSource.BLUETOOTH in involved) {
+            holders.clear()
+            btLeft = true
+        }
         if (holders.isEmpty() && releasedAt == null) releasedAt = clock()
     }
 
@@ -82,6 +93,7 @@ class TripController(
         val src = involved.toSet()
         track = null
         releasedAt = null
+        btLeft = false
         holders.clear()
         involved.clear()
         onTripClosed(startMs, endMs, t.distanceKm, src, src == setOf(TripSource.AUTO))

@@ -17,6 +17,8 @@ import fuel.app.tracking.TripSource
 import fuel.app.ui.MainActivity
 import fuel.core.DueStatus
 import fuel.core.FuelGrade
+import fuel.core.FuelLevel
+import fuel.core.RefillAdvice
 import fuel.core.TankState
 import java.util.Locale
 
@@ -54,10 +56,17 @@ object Alerts {
         base(ctx, CH_TRIPS, "المشوار خلص", "${fmt(km, 1)} كم · ${fmt(liters, 1)} لتر · ${fmt(egp, 0)} ج").build()
     )
 
-    fun lowFuel(ctx: Context, s: TankState.Known) = post(
-        ctx, ID_LOW_FUEL,
-        base(ctx, CH_ALERTS, "البنزين قرب يخلص", "فاضل حوالي ${s.percent}٪ · تقدر تمشي حوالي ${fmt(s.rangeKm, 0)} كم (تقديري)").build()
-    )
+    fun lowFuel(ctx: Context, s: TankState.Known, level: FuelLevel, refill: RefillAdvice?) {
+        val title = if (level == FuelLevel.CRITICAL) "البنزين على الآخر · موّن دلوقتي" else "البنزين قرب يخلص · موّن"
+        val text = buildString {
+            append("فاضل حوالي ${s.percent}٪ · تقدر تمشي حوالي ${fmt(s.rangeKm, 0)} كم (تقديري)")
+            if (refill != null && refill.safeEgp > 0) {
+                append("\nموّن بـ ${fmt(refill.safeEgp, 0)} ج على الأقل (~${fmt(refill.safeLiters, 0)} لتر) عشان توصل لنص التانك")
+                append("\nتفويلة كاملة ≈ ${fmt(refill.fullEgp, 0)} ج (${fmt(refill.fullLiters, 0)} لتر)")
+            }
+        }
+        post(ctx, ID_LOW_FUEL, base(ctx, CH_ALERTS, title, text).build())
+    }
 
     fun maintenance(ctx: Context, s: DueStatus) {
         val km = s.kmLeft
