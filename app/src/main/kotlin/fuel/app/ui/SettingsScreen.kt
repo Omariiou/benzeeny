@@ -34,6 +34,7 @@ fun SettingsScreen() {
     var tank by remember { mutableStateOf(fmt(s.tankCapacityL, 0)) }
     val prices = remember { mutableStateMapOf<FuelGrade, String>().apply { FuelGrade.values().forEach { put(it, fmt(s.prices.price(it), 2)) } } }
     var odo by remember { mutableStateOf("") }
+    var odoReset by remember { mutableStateOf(false) }
 
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -111,12 +112,19 @@ fun SettingsScreen() {
 
         Section("العداد")
         Text("عداد التطبيق دلوقتي: ${fmt(dash?.odoKm ?: 0.0, 0)} كم")
-        NumberField("صحّحه من عداد العربية", odo) { odo = it }
-        OutlinedButton(onClick = {
+        Text("صوّر عداد العربية أو اكتبه، بعد ما حد تاني يسوقها مثلًا. أي كيلومترات ما اتسجّلتش هتتحسب.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val expected = dash?.odoKm ?: 0.0
+        OdometerInput("عداد العربية", expected, odo, { odo = it }, odoReset) { odoReset = it }
+        OutlinedButton(enabled = odo.isNotBlank() && odometerReady(odo, expected, odoReset), onClick = {
             parseNumber(odo)?.takeIf { it >= 0 }?.let { v ->
-                scope.launch { Graph.repo.setOdometer(v); odo = ""; Toast.makeText(ctx, "اتصحّح العداد", Toast.LENGTH_SHORT).show() }
+                scope.launch {
+                    val added = Graph.repo.recordOdometer(v, odoReset)
+                    odo = ""; odoReset = false
+                    Toast.makeText(ctx, if (added > 0) "اتسجّل ${fmt(added, 0)} كم من فرق العداد" else "اتصحّح العداد", Toast.LENGTH_SHORT).show()
+                }
             }
-        }) { Text("صحّح") }
+        }) { Text("سجّل القراءة") }
 
         Section("معدل الاستهلاك")
         dash?.let {

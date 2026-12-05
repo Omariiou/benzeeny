@@ -24,7 +24,7 @@ class Backup(db: AppDatabase, private val settings: Settings) {
             }))
             put("refuels", JSONArray(dao.refuels().map {
                 JSONObject().put("timeMs", it.timeMs).put("liters", it.liters).put("egp", it.egp)
-                    .put("grade", it.grade).put("full", it.full)
+                    .put("grade", it.grade).put("full", it.full).put("odoKm", it.odoKm ?: JSONObject.NULL)
             }))
             put("maintenance", JSONArray(dao.items().map {
                 JSONObject().put("name", it.name).put("km", it.intervalKm ?: JSONObject.NULL)
@@ -55,7 +55,8 @@ class Backup(db: AppDatabase, private val settings: Settings) {
         }
         val refuels = root.getJSONArray("refuels").objects().map {
             RefuelEntity(timeMs = it.getLong("timeMs"), liters = it.getDouble("liters"), egp = it.getDouble("egp"),
-                grade = it.getString("grade"), full = it.getBoolean("full"))
+                grade = it.getString("grade"), full = it.getBoolean("full"),
+                odoKm = if (it.isNull("odoKm")) null else it.optDouble("odoKm"))
         }
         val items = root.getJSONArray("maintenance").objects().map {
             MaintenanceEntity(name = it.getString("name"),

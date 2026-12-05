@@ -6,6 +6,8 @@ import fuel.core.DueStatus
 import fuel.core.FuelGrade
 import fuel.core.MaintenanceCalculator
 import fuel.core.MaintenanceItem
+import fuel.app.tracking.TripSource
+import fuel.core.Odometer
 import fuel.core.Refuel
 import fuel.core.RefuelInput
 import fuel.core.ResolvedRefuel
@@ -84,9 +86,22 @@ class Repository(
 
     // ---- refuels ----
 
-    suspend fun addRefuel(egp: Double?, liters: Double?, grade: FuelGrade, full: Boolean): ResolvedRefuel {
+    /**
+     * [odoKm] is the car's odometer at the pump, if the driver recorded it. Any km it shows that the
+     * phone missed are counted before the fill, so the tank and consumption see them.
+     */
+    suspend fun addRefuel(
+        egp: Double?,
+        liters: Double?,
+        grade: FuelGrade,
+        full: Boolean,
+        odoKm: Double? = null,
+        odoReset: Boolean = false,
+    ): ResolvedRefuel {
         val r = RefuelInput.resolve(egp, liters, grade, settings.current.prices)
-        dao.insertRefuel(RefuelEntity(timeMs = clock(), liters = r.liters, egp = r.egp, grade = grade.name, full = full))
+        val now = clock()
+        if (odoKm != null) recordOdometer(odoKm, odoReset, at = now - 1)
+        dao.insertRefuel(RefuelEntity(timeMs = now, liters = r.liters, egp = r.egp, grade = grade.name, full = full, odoKm = odoKm))
         r.newPrice?.let { p -> settings.update { it.copy(prices = it.prices.with(grade, p)) } }
         return r
     }
@@ -130,6 +145,23 @@ class Repository(
     private fun odometer(trips: List<Trip>, s: CarSettings) = s.initialOdoKm + trips.sumOf { it.distanceKm } + s.odoOffsetKm
 
     suspend fun currentOdometer(): Double = odometer(counted(dao.trips()), settings.current)
+
+    /**
+     * The driver read the car's odometer. If the car ran more than the app recorded, the difference is
+     * saved as a [TripSource.ODOMETER] trip so the tank and consumption count it. If the app is ahead
+     * (GPS counted a little extra) or the odometer was reset, only the shown odometer is corrected.
+     * Returns the km added as a missing trip (0 if none).
+     */
+    suspend fun recordOdometer(readingKm: Double, reset: Boolean = false, at: Long = clock()): Double {
+        val check = Odometer.check(readingKm, currentOdometer())
+        val missing = if (!reset && check is Odometer.Check.Missing) check.km
+            else if (!reset && check is Odometer.Check.FarAhead) check.km else 0.0
+        if (missing > 0) dao.insertTrip(
+            TripEntity(startMs = at, endMs = at, distanceKm = missing, sources = TripSource.ODOMETER.name)
+        )
+        setOdometer(readingKm)
+        return missing
+    }
 
     /** Corrects the app's odometer to match the car's; future trips add on top. */
     suspend fun setOdometer(km: Double) {

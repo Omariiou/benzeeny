@@ -13,4 +13,6 @@ data class Refuel(
     val egp: Double,
     val grade: FuelGrade,
     val full: Boolean,
+    /** The car's odometer as shown on the dashboard at this fill, if the driver recorded it. */
+    val odoKm: Double? = null,
 )

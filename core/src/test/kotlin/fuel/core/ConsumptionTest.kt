@@ -39,4 +39,23 @@ class ConsumptionTest {
         val r = listOf(full(1, 0, 40.0), full(2, 100, 3.0))
         assertEquals(emptyList<Double>(), ConsumptionEstimator.measurements(r, listOf(trip(50, 40.0))))
     }
+
+    @Test fun odometerBeatsTripsWhenBothFillsHaveIt() {
+        // the phone saw only 300 km, the car ran 400 (someone else drove): 30 L / 400 km = 7.5
+        val r = listOf(
+            Refuel(1, 0, 40.0, 890.0, FuelGrade.G92, true, odoKm = 5000.0),
+            Refuel(2, 1000, 30.0, 667.5, FuelGrade.G92, true, odoKm = 5400.0),
+        )
+        val t = listOf(Trip(1, 500, 600, 300.0))
+        assertEquals(listOf(7.5), ConsumptionEstimator.measurements(r, t))
+    }
+
+    @Test fun tripsUsedWhenOdometerMissingOrReset() {
+        val r = listOf(
+            Refuel(1, 0, 40.0, 890.0, FuelGrade.G92, true, odoKm = 5000.0),
+            Refuel(2, 1000, 30.0, 667.5, FuelGrade.G92, true, odoKm = 100.0),
+        )
+        val t = listOf(Trip(1, 500, 600, 400.0))
+        assertEquals(listOf(7.5), ConsumptionEstimator.measurements(r, t))
+    }
 }

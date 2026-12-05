@@ -97,4 +97,39 @@ class RepositoryTest {
         assertEquals(48.0, (repo.snapshot().tank as TankState.Known).liters, 1e-9)
         assertEquals(100.0, repo.currentOdometer(), 1e-9)
     }
+
+    @Test fun odometerGapBecomesCountedTrip() = runBlocking {
+        repo.setOdometer(5000.0)
+        repo.saveTrip(10, 20, 30.0)                       // app now at 5030
+        now = 2_000_000L
+        val added = repo.recordOdometer(5100.0)            // someone else drove 70 km
+        assertEquals(70.0, added, 1e-6)
+        assertEquals(5100.0, repo.currentOdometer(), 1e-6)
+    }
+
+    @Test fun odometerBehindOnlyCorrectsDisplay() = runBlocking {
+        repo.setOdometer(5000.0)
+        repo.saveTrip(10, 20, 30.0)
+        assertEquals(0.0, repo.recordOdometer(5028.0), 1e-9)
+        assertEquals(5028.0, repo.currentOdometer(), 1e-6)
+    }
+
+    @Test fun odometerResetAddsNoTrip() = runBlocking {
+        repo.setOdometer(5000.0)
+        assertEquals(0.0, repo.recordOdometer(12.0, reset = true), 1e-9)
+        assertEquals(12.0, repo.currentOdometer(), 1e-6)
+    }
+
+    @Test fun refuelWithOdometerCountsGapBeforeTheFill() = runBlocking {
+        repo.setOdometer(5000.0)
+        repo.addRefuel(null, 55.0, FuelGrade.G92, true, odoKm = 5000.0)
+        now += 1_000_000
+        repo.saveTrip(now - 10, now - 5, 300.0)            // phone saw 300 km
+        now += 1_000
+        repo.addRefuel(null, 30.0, FuelGrade.G92, true, odoKm = 5400.0)   // car ran 400
+        val d = repo.snapshot()
+        assertEquals(7.5, d.rateL100, 1e-6)
+        assertEquals(5400.0, d.odoKm, 1e-6)
+        assertTrue(d.tank is TankState.Known && (d.tank as TankState.Known).percent == 100)
+    }
 }

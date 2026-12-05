@@ -1,6 +1,10 @@
 package fuel.core
 
-/** Learns L/100km from full-to-full fills; the fuel gauge is unreliable so partial fills can't be measured alone. */
+/**
+ * Learns L/100km from full-to-full fills; the fuel gauge is unreliable so partial fills can't be measured alone.
+ * The distance between two full fills comes from the car's odometer when both fills recorded it
+ * (exact, and includes trips the phone missed), otherwise from the recorded trips.
+ */
 object ConsumptionEstimator {
     const val DEFAULT_L_PER_100 = 7.0
     private const val MIN_KM = 50.0
@@ -17,7 +21,9 @@ object ConsumptionEstimator {
             prevFull = r
             if (p == null) continue
             val liters = sorted.filter { it.timeMs > p.timeMs && it.timeMs <= r.timeMs }.sumOf { it.liters }
-            val km = trips.filter { it.startMs > p.timeMs && it.startMs <= r.timeMs }.sumOf { it.distanceKm }
+            val odoKm = if (p.odoKm != null && r.odoKm != null) r.odoKm - p.odoKm else null
+            val km = odoKm?.takeIf { it > 0 }
+                ?: trips.filter { it.startMs > p.timeMs && it.startMs <= r.timeMs }.sumOf { it.distanceKm }
             if (km < MIN_KM) continue
             val rate = liters / km * 100
             if (rate in MIN_RATE..MAX_RATE) result += rate
