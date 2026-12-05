@@ -20,6 +20,10 @@ enum class TripSource(val label: String) {
  * manual / tag stop.
  *
  * A trip seen only by [TripSource.AUTO] may have been a taxi ride, so it closes as needing confirmation.
+ *
+ * The car's Bluetooth is the stronger signal: when it disconnects it also lets go for [TripSource.AUTO].
+ * Once nobody holds the trip the distance freezes, so walking away from the car during the grace
+ * period is not counted; a reconnect within the grace period resumes counting in the same trip.
  */
 class TripController(
     private val clock: () -> Long,
@@ -53,10 +57,12 @@ class TripController(
     fun onRelease(source: TripSource) {
         if (track == null) return
         holders -= source
+        if (source == TripSource.BLUETOOTH) holders -= TripSource.AUTO
         if (holders.isEmpty() && releasedAt == null) releasedAt = clock()
     }
 
     fun onFix(fix: GeoFix) {
+        if (releasedAt != null) return // frozen: nobody vouches for the trip right now
         track?.add(fix)
     }
 
