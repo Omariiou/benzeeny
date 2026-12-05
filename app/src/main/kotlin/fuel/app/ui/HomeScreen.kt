@@ -6,9 +6,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fuel.app.Graph
@@ -88,25 +90,42 @@ fun HomeScreen() {
 
 @Composable
 private fun TankCard(d: Dashboard) {
+    val t = d.tank
+    val level = LowFuelRule.level(t)
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("التانك (تقديري)", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            when (val t = d.tank) {
-                is TankState.Unknown -> Text("محتاج تفويلة كاملة عشان الحساب يبقى دقيق", style = MaterialTheme.typography.titleMedium)
-                is TankState.Known -> {
-                    val low = LowFuelRule.level(t) != FuelLevel.OK
-                    Text("${t.percent}٪", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Light)
-                    LinearProgressIndicator(
-                        progress = { (t.percent / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(10.dp),
-                        color = if (low) Warning else MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        Column(
+            Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FuelGauge(
+                fraction = (t as? TankState.Known)?.let { it.percent / 100f },
+                level = level,
+                label = gradeLabel(d.grade),
+            )
+            when (t) {
+                is TankState.Unknown -> {
+                    Text("التانك لسه مش معروف", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "سجّل تفويلة كاملة (لحد ما الطلمبة تفصل) والعداد يشتغل",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
                     )
-                    Text("تقدر تمشي حوالي ${fmt(t.rangeKm, 0)} كم · ${fmt(t.liters, 1)} لتر")
-                    d.refill?.takeIf { low && it.safeEgp > 0 }?.let { r ->
+                }
+                is TankState.Known -> {
+                    Text("${t.percent}٪", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Light)
+                    Text(
+                        "تقدر تمشي حوالي ${fmt(t.rangeKm, 0)} كم · ${fmt(t.liters, 1)} لتر (تقديري)",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    d.refill?.takeIf { level != FuelLevel.OK && it.safeEgp > 0 }?.let { r ->
                         Text(
                             "موّن بـ ${fmt(r.safeEgp, 0)} ج على الأقل (~${fmt(r.safeLiters, 0)} لتر) عشان توصل لنص التانك · الفُل ≈ ${fmt(r.fullEgp, 0)} ج",
-                            color = Warning,
+                            color = if (level == FuelLevel.CRITICAL) MaterialTheme.colorScheme.error else Warning,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
