@@ -11,6 +11,8 @@ enum class TripSource(val label: String) {
     TAG("سمارت تاج"),
     /** Not a real trip: km the car's odometer shows that the phone never recorded. */
     ODOMETER("فرق العداد"),
+    /** A trip the phone missed, typed in afterwards. */
+    ADDED("اتضاف بإيدك"),
 }
 
 /**

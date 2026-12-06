@@ -148,4 +148,21 @@ class RepositoryTest {
         now += 1000
         assertEquals(2000.0, repo.recordOdometer(7000.0, confirmed = true), 1e-6)
     }
+
+    @Test fun missedTripDrainsTankAndMovesOdometer() = runBlocking {
+        repo.addRefuel(null, 55.0, FuelGrade.G92, full = true)
+        repo.setOdometer(5000.0)
+        now += 1000
+        repo.addMissedTrip(100.0, now)
+        val d = repo.snapshot()
+        assertEquals(48.0, (d.tank as TankState.Known).liters, 1e-9)
+        assertEquals(5100.0, d.odoKm, 1e-6)
+    }
+
+    @Test fun missedTripCanKeepOdometer() = runBlocking {
+        repo.setOdometer(5000.0)
+        repo.addMissedTrip(40.0, now, moveOdometer = false)
+        assertEquals(5000.0, repo.currentOdometer(), 1e-6)
+        assertEquals(40.0, repo.snapshot().monthKm, 1e-6)
+    }
 }
