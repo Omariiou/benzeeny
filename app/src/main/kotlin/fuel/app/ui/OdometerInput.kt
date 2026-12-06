@@ -41,7 +41,9 @@ private fun photoUri(ctx: Context): Uri {
 /**
  * Odometer field with a "صوّر" button. The photo is read, the number closest to [expectedKm] is filled
  * in for the driver to confirm or edit, and a line under it explains what saving will do.
- * [reset] is offered only when the reading is far below what the app expects.
+ * [reset] is a confirmation switch: for a big drop it means "the odometer was reset", for a big jump
+ * it means "the car really ran this", otherwise the jump only corrects the app's odometer.
+ * With [expectedKm] 0 (first setup) no comparison is shown.
  */
 @Composable
 fun OdometerInput(
@@ -73,7 +75,7 @@ fun OdometerInput(
                 else -> {
                     onValue(pick.toString())
                     note = "قريت $pick — اتأكد إنه نفس اللي على العداد"
-                    others = list.filter { it != pick && it >= 1000 }.take(3)
+                    others = list.filter { it != pick && it >= Odometer.MAIN_MIN_KM }.take(3)
                 }
             }
         }
@@ -90,11 +92,22 @@ fun OdometerInput(
             others.forEach { n -> AssistChip(onClick = { onValue(n.toString()) }, label = { Text(n.toString()) }) }
         }
         parseNumber(value)?.let { v ->
+            if (v < Odometer.MAIN_MIN_KM) Text("ده الرقم الكبير على شاشة العداد؟ مش عداد الـ trip",
+                style = MaterialTheme.typography.bodySmall, color = Warning)
+        }
+        if (expectedKm > 0) parseNumber(value)?.let { v ->
             when (val c = Odometer.check(v, expectedKm)) {
                 is Odometer.Check.Missing -> Text("فيه ${fmt(c.km, 0)} كم ما اتسجّلوش، هيتحسبوا في التانك والاستهلاك",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                is Odometer.Check.FarAhead -> Text("الفرق كبير (${fmt(c.km, 0)} كم). اتأكد من الرقم قبل الحفظ",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                is Odometer.Check.FarAhead -> Column {
+                    Text("الفرق كبير (${fmt(c.km, 0)} كم) عن عداد البرنامج (${fmt(expectedKm, 0)}). هيتصحّح العداد بس، من غير ما يتحسب بنزين.",
+                        style = MaterialTheme.typography.bodySmall, color = Warning)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("العربية مشيت المسافة دي فعلًا (احسبها من التانك)", Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = reset, onCheckedChange = onReset)
+                    }
+                }
                 Odometer.Check.MaybeReset -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("الرقم أقل بكتير من ${fmt(expectedKm, 0)}. العداد اترستر؟", Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

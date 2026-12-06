@@ -19,13 +19,20 @@ object Odometer {
             .flatMap { tok -> digitRun.findAll(tok).map { it.value.toInt() } }
             .distinct()
 
+    /** The main odometer has 4+ digits; dial labels (20…240, 10…70) and a trip meter rarely do. */
+    const val MAIN_MIN_KM = 1000
+
     /**
-     * The reading to suggest. With a known expected value, the closest candidate wins (speedometer
-     * labels like 200 / 220 lose). Without one, the candidate with the most digits.
+     * The reading to suggest. Only 4+ digit numbers are considered when any were read, so a dial label
+     * never wins over the main odometer, even when the app's own odometer is wrong. Among those, the one
+     * closest to [expectedKm] when it is believable (4+ digits too), otherwise the longest.
      */
-    fun pick(candidates: List<Int>, expectedKm: Double): Int? =
-        if (expectedKm > 0) candidates.minByOrNull { abs(it - expectedKm) }
-        else candidates.maxWithOrNull(compareBy<Int>({ it.toString().length }, { it }))
+    fun pick(candidates: List<Int>, expectedKm: Double): Int? {
+        val big = candidates.filter { it >= MAIN_MIN_KM }
+        val pool = big.ifEmpty { candidates }
+        return if (expectedKm >= MAIN_MIN_KM || (big.isEmpty() && expectedKm > 0)) pool.minByOrNull { abs(it - expectedKm) }
+        else pool.maxWithOrNull(compareBy<Int>({ it.toString().length }, { it }))
+    }
 
     const val RESET_BELOW_KM = 500.0
     const val FAR_AHEAD_KM = 1500.0

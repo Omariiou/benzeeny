@@ -116,7 +116,7 @@ class RepositoryTest {
 
     @Test fun odometerResetAddsNoTrip() = runBlocking {
         repo.setOdometer(5000.0)
-        assertEquals(0.0, repo.recordOdometer(12.0, reset = true), 1e-9)
+        assertEquals(0.0, repo.recordOdometer(12.0, confirmed = true), 1e-9)
         assertEquals(12.0, repo.currentOdometer(), 1e-6)
     }
 
@@ -131,5 +131,21 @@ class RepositoryTest {
         assertEquals(7.5, d.rateL100, 1e-6)
         assertEquals(5400.0, d.odoKm, 1e-6)
         assertTrue(d.tank is TankState.Known && (d.tank as TankState.Known).percent == 100)
+    }
+
+    @Test fun wrongAppOdometerIsCorrectedWithoutPhantomTrip() = runBlocking {
+        repo.addRefuel(null, 55.0, FuelGrade.G92, full = true)
+        repo.setOdometer(92.0)                             // the app held a wrong small odometer
+        now += 1000
+        assertEquals(0.0, repo.recordOdometer(6981.0), 1e-9)
+        val d = repo.snapshot()
+        assertEquals(6981.0, d.odoKm, 1e-6)
+        assertEquals(100, (d.tank as TankState.Known).percent)
+    }
+
+    @Test fun bigGapCountsOnlyWhenConfirmed() = runBlocking {
+        repo.setOdometer(5000.0)
+        now += 1000
+        assertEquals(2000.0, repo.recordOdometer(7000.0, confirmed = true), 1e-6)
     }
 }

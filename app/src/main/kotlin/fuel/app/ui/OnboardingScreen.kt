@@ -83,7 +83,7 @@ fun OnboardingScreen() {
             else -> Step("العربية", "اختار بلوتوث الكاسيت (غالبًا «Bluetooth music»)، واكتب سعة التانك وقراءة العداد.") {
                 OutlinedButton(onClick = { pickBt = true }) { Text(btName?.let { "البلوتوث: $it" } ?: "اختار بلوتوث العربية") }
                 NumberField("سعة التانك (لتر)", tank) { tank = it }
-                NumberField("قراءة عداد العربية دلوقتي (كم)", odo) { odo = it }
+                OdometerInput("عداد العربية الإجمالي (الرقم الكبير)", 0.0, odo, { odo = it }, false) {}
                 Text("نوع البنزين")
                 GradeChips(grade) { grade = it }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
