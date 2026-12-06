@@ -16,6 +16,15 @@ class OdometerTest {
 
     @Test fun withoutExpectedLongestWins() = assertEquals(5483, Odometer.pick(Odometer.candidates(dash), 0.0))
 
+    // The real Golf Mk3 photo: LCD 6981, clock 8:47, while the app wrongly believed the odometer was 92.
+    private val golf = "120 140\n100\n160\n80\nkm/h\n180\n60\n200\n40\n220\nkm\n20\n6981\n240\n30 40\n1/min x 100\n8:47\n70\n110"
+
+    @Test fun mainOdometerBeatsDialLabelsEvenWhenAppIsWrong() = assertEquals(6981, Odometer.pick(Odometer.candidates(golf), 92.0))
+
+    @Test fun mainOdometerWithoutExpected() = assertEquals(6981, Odometer.pick(Odometer.candidates(golf), 0.0))
+
+    @Test fun smallReadingStillPossibleForANewCar() = assertEquals(240, Odometer.pick(listOf(200, 240), 238.0))
+
     @Test fun noNumbers() = assertEquals(null, Odometer.pick(Odometer.candidates("km"), 5000.0))
 
     @Test fun checks() {

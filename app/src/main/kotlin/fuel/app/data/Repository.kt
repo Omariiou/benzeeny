@@ -37,6 +37,7 @@ data class Dashboard(
     val monthKm: Double,
     val monthEgp: Double,
     val odoKm: Double,
+    val capacityL: Double = 0.0,
     val topMaintenance: DueStatus?,
     val lastRefuelId: Long?,
     val grade: FuelGrade,
@@ -100,11 +101,11 @@ class Repository(
         grade: FuelGrade,
         full: Boolean,
         odoKm: Double? = null,
-        odoReset: Boolean = false,
+        odoConfirmed: Boolean = false,
     ): ResolvedRefuel {
         val r = RefuelInput.resolve(egp, liters, grade, settings.current.prices)
         val now = clock()
-        if (odoKm != null) recordOdometer(odoKm, odoReset, at = now - 1)
+        if (odoKm != null) recordOdometer(odoKm, odoConfirmed, at = now - 1)
         dao.insertRefuel(RefuelEntity(timeMs = now, liters = r.liters, egp = r.egp, grade = grade.name, full = full, odoKm = odoKm))
         r.newPrice?.let { p -> settings.update { it.copy(prices = it.prices.with(grade, p)) } }
         return r
@@ -139,6 +140,7 @@ class Repository(
             monthKm = monthTrips.sumOf { it.distanceKm },
             monthEgp = monthTrips.sumOf { tripCostEgp(it.distanceKm, rate, price) },
             odoKm = odo,
+            capacityL = s.tankCapacityL,
             topMaintenance = MaintenanceCalculator.sorted(m.map { it.toCore() }, odo, clock()).firstOrNull(),
             lastRefuelId = refuels.maxByOrNull { it.timeMs }?.id,
             grade = grade,
@@ -156,12 +158,16 @@ class Repository(
      * The driver read the car's odometer. If the car ran more than the app recorded, the difference is
      * saved as a [TripSource.ODOMETER] trip so the tank and consumption count it. If the app is ahead
      * (GPS counted a little extra) or the odometer was reset, only the shown odometer is corrected.
-     * Returns the km added as a missing trip (0 if none).
+     * A gap too big to be a missed trip ([Odometer.Check.FarAhead]) usually means the app's odometer was
+     * wrong, so it only corrects the shown odometer unless the driver [confirmed] the car really ran it.
+     * For a big drop, [confirmed] means the car's odometer was reset. Returns the km added as a trip.
      */
-    suspend fun recordOdometer(readingKm: Double, reset: Boolean = false, at: Long = clock()): Double {
-        val check = Odometer.check(readingKm, currentOdometer())
-        val missing = if (!reset && check is Odometer.Check.Missing) check.km
-            else if (!reset && check is Odometer.Check.FarAhead) check.km else 0.0
+    suspend fun recordOdometer(readingKm: Double, confirmed: Boolean = false, at: Long = clock()): Double {
+        val missing = when (val check = Odometer.check(readingKm, currentOdometer())) {
+            is Odometer.Check.Missing -> check.km
+            is Odometer.Check.FarAhead -> if (confirmed) check.km else 0.0
+            else -> 0.0
+        }
         if (missing > 0) dao.insertTrip(
             TripEntity(startMs = at, endMs = at, distanceKm = missing, sources = TripSource.ODOMETER.name)
         )

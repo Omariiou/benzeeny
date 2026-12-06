@@ -115,7 +115,7 @@ fun SettingsScreen() {
         Text("صوّر عداد العربية أو اكتبه، بعد ما حد تاني يسوقها مثلًا. أي كيلومترات ما اتسجّلتش هتتحسب.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val expected = dash?.odoKm ?: 0.0
-        OdometerInput("عداد العربية", expected, odo, { odo = it }, odoReset) { odoReset = it }
+        OdometerInput("عداد العربية الإجمالي (الرقم الكبير)", expected, odo, { odo = it }, odoReset) { odoReset = it }
         OutlinedButton(enabled = odo.isNotBlank() && odometerReady(odo, expected, odoReset), onClick = {
             parseNumber(odo)?.takeIf { it >= 0 }?.let { v ->
                 scope.launch {

@@ -1,6 +1,7 @@
 package fuel.app.ui
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -41,7 +43,10 @@ import kotlin.math.sin
 fun FuelGauge(fraction: Float?, level: FuelLevel, label: String, modifier: Modifier = Modifier) {
     val known = fraction != null
     val target = (fraction ?: 0.5f).coerceIn(0f, 1f)
-    val p by animateFloatAsState(target, tween(durationMillis = 900), label = "needle")
+    // Starts at E and sweeps to the level when the screen opens, then glides as the tank drains.
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(target) { anim.animateTo(target, tween(durationMillis = 1100, easing = FastOutSlowInEasing)) }
+    val p = anim.value
 
     val accent = when {
         !known -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
@@ -56,7 +61,7 @@ fun FuelGauge(fraction: Float?, level: FuelLevel, label: String, modifier: Modif
     val measurer = rememberTextMeasurer()
     val letterStyle = TextStyle(color = muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
 
-    Box(modifier.fillMaxWidth().aspectRatio(1.75f)) {
+    Box(modifier.fillMaxWidth().aspectRatio(2f)) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 14.dp.toPx()
             val r = min(size.width / 2f, size.height * 0.92f) - stroke
