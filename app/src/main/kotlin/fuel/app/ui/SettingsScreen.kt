@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fuel.app.Graph
 import fuel.app.notify.fmt
+import fuel.app.notify.fmtN
 import fuel.app.tracking.DrivingDetector
 import fuel.app.tracking.TrackingModes
 import fuel.app.notify.gradeLabel
@@ -66,13 +67,13 @@ fun SettingsScreen() {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Section("طرق تسجيل المشوار")
+        Group("طرق تسجيل المشوار") {
         Hint("تقدر تشغّل أكتر من طريقة مع بعض. لو اتنين لقطوا نفس المشوار، بيتحسب مرة واحدة.")
 
-        ModeRow("يدوي", "زرار «ابدأ مشوار يدوي» في الرئيسية. شغّال دايمًا.", checked = true, enabled = false) {}
+        ModeRow("يدوي", "زرار «ابدأ مشوار» في الرئيسية، و«+ مشوار» لمشوار اتنسى. شغّال دايمًا.", checked = true, enabled = false) {}
 
         ModeRow("بلوتوث العربية", s.btName?.let { "بيبدأ لما التليفون يتوصل بـ $it" } ?: "اختار جهاز البلوتوث الأول",
             checked = s.btEnabled) { on -> setMode { it.copy(btEnabled = on) } }
@@ -92,7 +93,8 @@ fun SettingsScreen() {
                 "الروتين ده اعمله في Modes and Routines وخلّي فعله «فتح تطبيق» واختار «بنزيني ⏯ مشوار»."
         )
 
-        Section("العربية")
+        }
+        Group("العربية") {
         NumberField("سعة التانك (لتر)", tank) {
             tank = it
             parseNumber(it)?.takeIf { v -> v > 0 }?.let { v -> Graph.settings.update { c -> c.copy(tankCapacityL = v) } }
@@ -100,7 +102,8 @@ fun SettingsScreen() {
         Text("نوع البنزين المعتاد")
         GradeChips(s.defaultGrade) { g -> Graph.settings.update { it.copy(defaultGrade = g) } }
 
-        Section("أسعار اللتر (جنيه)")
+        }
+        Group("أسعار اللتر (جنيه)") {
         Text("بتتحدّث لوحدها لما تكتب المبلغ واللترات في التفويلة", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         FuelGrade.values().forEach { g ->
@@ -110,8 +113,9 @@ fun SettingsScreen() {
             }
         }
 
-        Section("العداد")
-        Text("عداد التطبيق دلوقتي: ${fmt(dash?.odoKm ?: 0.0, 0)} كم")
+        }
+        Group("العداد") {
+        Text("عداد البرنامج دلوقتي: ${fmtN(dash?.odoKm ?: 0.0, 0)} كم")
         Text("صوّر عداد العربية أو اكتبه، بعد ما حد تاني يسوقها مثلًا. أي كيلومترات ما اتسجّلتش هتتحسب.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val expected = dash?.odoKm ?: 0.0
@@ -126,19 +130,23 @@ fun SettingsScreen() {
             }
         }) { Text("سجّل القراءة") }
 
-        Section("معدل الاستهلاك")
+        }
+        Group("معدل الاستهلاك") {
         dash?.let {
             Text("${fmt(it.rateL100, 1)} لتر/١٠٠ كم" + if (it.measurements == 0) " (افتراضي)" else " (من ${it.measurements} قياس)")
         }
 
-        Section("نسخة احتياطية")
+        }
+        Group("نسخة احتياطية") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = { exporter.launch("benzeeny-backup.json") }) { Text("احفظ نسخة") }
             OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "*/*")) }) { Text("رجّع نسخة") }
         }
 
-        Section("الصلاحيات")
+        }
+        Group("الصلاحيات") {
         OutlinedButton(onClick = { Graph.settings.update { it.copy(onboarded = false) } }) { Text("اعمل خطوات الإعداد تاني") }
+        }
     }
 
     if (pickBt) BtPickerDialog(ctx, onPick = { d ->
@@ -163,6 +171,13 @@ private fun ModeRow(title: String, desc: String, checked: Boolean, enabled: Bool
     }
 }
 
+/** One settings section: a titled card, so the page reads as a few blocks instead of one long list. */
 @Composable
-private fun Section(title: String) =
-    Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            content()
+        }
+    }
+}

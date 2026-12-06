@@ -80,6 +80,18 @@ class Repository(
         t.reversed().map { e -> row(e.toCore(), rate, price).copy(sources = e.sources, needsConfirm = e.needsConfirm) }
     }
 
+    /**
+     * A trip the phone missed, typed in afterwards at [atMs]. It counts toward the tank, the month and
+     * consumption. With [moveOdometer] false the app's odometer stays where it is: use that when the
+     * car's odometer was already recorded after this trip, so its km aren't added twice.
+     */
+    suspend fun addMissedTrip(distanceKm: Double, atMs: Long, moveOdometer: Boolean = true): Long? {
+        val before = currentOdometer()
+        val id = saveTrip(atMs, atMs, distanceKm, TripSource.ADDED.name) ?: return null
+        if (!moveOdometer) setOdometer(before)
+        return id
+    }
+
     /** Per-trip fuel uses the consumption rate known now (v1 simplification). */
     suspend fun rowFor(distanceKm: Double): TripRow {
         val trips = counted(dao.trips())

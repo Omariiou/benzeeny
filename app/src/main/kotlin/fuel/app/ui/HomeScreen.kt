@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fuel.app.Graph
 import fuel.app.data.Dashboard
 import fuel.app.notify.fmt
+import fuel.app.notify.fmtN
 import fuel.app.notify.gradeLabel
 import fuel.app.tracking.TripService
 import fuel.app.tracking.TripSource
@@ -38,6 +39,7 @@ fun HomeScreen() {
     val closing by TripService.closing.collectAsStateWithLifecycle()
     var showRefuel by remember { mutableStateOf(false) }
     var showOdo by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
     val d = dash ?: return
     // While a trip runs, its km are not in the dashboard yet: drain the tank and run the odometer live.
     val tripKm = if (active) liveKm else 0.0
@@ -68,7 +70,7 @@ fun HomeScreen() {
             }
         }
 
-        KmCard(d, tripKm) { showOdo = true }
+        KmCard(d, tripKm, onAddTrip = { showAdd = true }) { showOdo = true }
 
         d.topMaintenance?.takeIf { it.dueSoon }?.let { s ->
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
@@ -76,28 +78,23 @@ fun HomeScreen() {
             }
         }
 
-        Text(
-            if (d.measurements == 0) "معدل الاستهلاك: ${fmt(d.rateL100, 1)} لتر/١٠٠ كم (افتراضي، هيتظبط بعد تفويلتين على الآخر)"
-            else "معدل الاستهلاك: ${fmt(d.rateL100, 1)} لتر/١٠٠ كم (من ${d.measurements} قياس)",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 
     if (showRefuel) RefuelDialog(d.grade, d.odoKm) { showRefuel = false }
     if (showOdo) OdometerDialog(d.odoKm) { showOdo = false }
+    if (showAdd) AddTripDialog { showAdd = false }
 }
 
 /** The odometer in big digits like the car's, with the trip and month figures under it. Tap to record a reading. */
 @Composable
-private fun KmCard(d: Dashboard, tripKm: Double, onRecord: () -> Unit) {
+private fun KmCard(d: Dashboard, tripKm: Double, onAddTrip: () -> Unit, onRecord: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(onClick = onRecord)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("العداد", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        "${fmt(d.odoKm + tripKm, 0)} كم",
+                        "${fmtN(d.odoKm + tripKm, 0)} كم",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 2.sp,
@@ -110,14 +107,24 @@ private fun KmCard(d: Dashboard, tripKm: Double, onRecord: () -> Unit) {
             Text(
                 if (tripKm > 0) "المشوار الحالي: ${fmt(tripKm, 1)} كم · ${fmt(tripKm * d.rateL100 / 100, 2)} لتر"
                 else if (last == null) "لسه مفيش مشاوير"
-                else "آخر مشوار: ${fmt(last.trip.distanceKm, 1)} كم · ${fmt(last.liters, 1)} لتر · ${fmt(last.egp, 0)} ج",
+                else "آخر مشوار: ${fmt(last.trip.distanceKm, 1)} كم · ${fmt(last.liters, 1)} لتر · ${fmtN(last.egp, 0)} ج",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                "الشهر ده: ${fmt(d.monthKm, 0)} كم · ${fmt(d.monthEgp, 0)} ج",
+                "الشهر ده: ${fmtN(d.monthKm, 0)} كم · ${fmtN(d.monthEgp, 0)} ج",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "الاستهلاك ${fmt(d.rateL100, 1)} لتر/١٠٠ كم" +
+                        if (d.measurements == 0) " · افتراضي لحد تفويلتين على الآخر" else " · من ${d.measurements} قياس",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onAddTrip) { Text("+ مشوار") }
+            }
         }
     }
 }
@@ -173,7 +180,7 @@ private fun TankCard(d: Dashboard, tripKm: Double) {
                     )
                     d.refill?.takeIf { level != FuelLevel.OK && it.safeEgp > 0 }?.let { r ->
                         Text(
-                            "موّن بـ ${fmt(r.safeEgp, 0)} ج على الأقل (~${fmt(r.safeLiters, 0)} لتر) عشان توصل لنص التانك · الفُل ≈ ${fmt(r.fullEgp, 0)} ج",
+                            "موّن بـ ${fmtN(r.safeEgp, 0)} ج على الأقل (~${fmt(r.safeLiters, 0)} لتر) عشان توصل لنص التانك · الفُل ≈ ${fmtN(r.fullEgp, 0)} ج",
                             color = if (level == FuelLevel.CRITICAL) MaterialTheme.colorScheme.error else Warning,
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center,

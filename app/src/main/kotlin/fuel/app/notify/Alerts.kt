@@ -146,3 +146,6 @@ fun gradeLabel(g: FuelGrade) = when (g) {
 }
 
 fun fmt(v: Double, digits: Int): String = String.format(Locale.US, "%.${digits}f", v)
+
+/** Like [fmt] with thousands separators (6,981), for odometer readings and money. */
+fun fmtN(v: Double, digits: Int): String = String.format(Locale.US, "%,.${digits}f", v)
